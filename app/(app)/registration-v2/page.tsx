@@ -55,7 +55,8 @@ import { canRecordInBackground, onNativeCall, startBackgroundRecording, stopBack
 import { TypeAskQueue, TYPE_ASK_TIMEOUT_MS, type TypeAskResult } from "@/lib/typeAskQueue";
 
 /** 🏷️ سؤال كوهير واحد — `primary` = نافذة اللوحة نفسها (مش النوافذ اللي بعدها) */
-type TypeAskJob = { wav: Blob; tMs: number; forPlates: readonly string[]; primary: boolean };
+/** `ref` = مدى النافذة عند الوسيط (`lib/voiceTypeDelta.ts`) — موجود ⇒ السؤال من غير ما الصوت يترفع تاني */
+type TypeAskJob = { wav: Blob; tMs: number; forPlates: readonly string[]; primary: boolean; ref?: TypeDeltaRef };
 import { stopAlertSiren, ensureSirenAudioUnlocked, isAlertSirenPlaying } from "@/lib/alertSiren";
 import { loadAlertToneId } from "@/lib/alertTones";
 import { BgTone, bgToneFile, iosBgToneFor } from "@/lib/iosBgTone";
@@ -67,7 +68,10 @@ import { CALL_RESUME_COUNTDOWN_TEXT, CALL_RESUME_DELAY_MS, CALL_RESUME_WHY, call
 import { appInBackground, onAppState, pageVisibility } from "@/lib/appForeground";
 import { PushRepeater, WantedBgHold, postWantedSelfPush, wantedBgAlertFor, wantedBgPlan, type WantedBgPlan } from "@/lib/wantedBgAlert";
 import { formatRefused, toFlacBody, voiceFlacFor } from "@/lib/voiceFlac";
-import { voiceDeltaFor } from "@/lib/voiceDelta";
+import { voiceDeltaEmptyFor, voiceDeltaFor } from "@/lib/voiceDelta";
+import {
+  TypeDeltaGate, TypeNetBytes, postTypeDelta, typeDeltaOutcome, voiceTypeDeltaFor, type TypeDeltaRef,
+} from "@/lib/voiceTypeDelta";
 import { toMapsLink, gpsService, gpsAccuracyLevel, type GpsCoords } from "@/lib/gps";
 import { startGpsAutoRefresh } from "@/lib/gpsAutoRefresh";
 import { voiceProNames } from "@/lib/voiceProName";
@@ -534,6 +538,11 @@ export default function RegistrationV2Page() {
    * ⇒ بنخزّن، وأول ما الإجماع يأكّد لوحة بنبعت **نافذة واحدة** أقربها ليها.
    */
   const winBufRef = useRef<AudioWindow<Blob>[]>([]);
+  /** 🏷️ (`lib/voiceTypeDelta.ts`) مدى كل نافذة عند الوسيط (بزمنها `tMs`) — سؤال النوع بيبعته بدل الصوت */
+  const winRefRef = useRef<Map<number, TypeDeltaRef>>(new Map());
+  const typeDeltaGateRef = useRef(new TypeDeltaGate());
+  /** 🏷️ نت أسئلة النوع في الجلسة (للصندوق `rv2-type-bytes`) */
+  const typeBytesRef = useRef(new TypeNetBytes());
   /** النوافذ اللي اتسألت خلاص — لوحتين في نافذة واحدة مايسألوش مرتين. */
   const askedWinRef = useRef<Set<number>>(new Set());
 
@@ -1326,24 +1335,40 @@ export default function RegistrationV2Page() {
      * 🛡️ **الطابور** (`lib/typeAskQueue.ts` — ٢٣ أكتوبر، الفتح للكل): سؤال واحد في المرة، والإضافيين (النوافذ اللي
      * بعد اللوحة) بيتسابوا وقت زحمة كوهير/النت الوحش ⇒ رفع كوهير مايزاحمش رفع نوافذ اللوحات نفسها.
      */
-    typeAskQRef.current?.push({ wav, tMs, forPlates, primary: forPlates.length === 0 });
+    typeAskQRef.current?.push({ wav, tMs, forPlates, primary: forPlates.length === 0, ref: winRefRef.current.get(tMs) });
   }, [modelToken]);
 
   /** 🏷️ السؤال نفسه — بيتنده من الطابور بس (`typeAskQRef`). بيرجّع «مزحوم/فشل» عشان الطابور يهدّي. */
-  runTypeAskRef.current = async ({ wav, tMs, forPlates }: TypeAskJob): Promise<TypeAskResult> => {
+  runTypeAskRef.current = async ({ wav, tMs, forPlates, ref }: TypeAskJob): Promise<TypeAskResult> => {
     const ac = new AbortController();
     const kill = setTimeout(() => ac.abort(), TYPE_ASK_TIMEOUT_MS);
     try {
-      // 🗜️ نفس قاعدة نوافذ اللوحات (`lib/voiceFlac.ts`): FLAC = نفس الصوت بالبِت؛ السيرفر رفضه ⇒ نفس النافذة WAV
-      const body = voiceFlacFor(isSuperRef.current) ? await toFlacBody(wav) : wav;
-      const postType = (b: Blob) => fetch(TRIAL_TYPE_BASE.replace(/\/+$/, "") + "/type", {
-        method: "POST",
-        headers: { "Content-Type": b.type || "audio/wav", "Authorization": "Bearer " + modelToken.trim() },
-        body: b,
-        signal: ac.signal,
-      });
-      let res = await postType(body);
-      if (body !== wav && formatRefused(`http_${res.status}`)) res = await postType(wav);
+      const token = modelToken.trim();
+      let res: Response | null = null;
+      /**
+       * 🏷️ (`lib/voiceTypeDelta.ts` — المالك ٢٨ نوفمبر: «… من غير ما نخسر دقه البرنامج») صوت النافذة دي عند الوسيط أصلاً ⇒
+       * نسأل بمداها بس (جسم فاضي) وهو بيبني **نفس النافذة** ويسأل كوهير. الصوت مش عنده/الوسيط مش تمام ⇒ القديم تحت زي النهارده.
+       */
+      if (ref && voiceTypeDeltaFor(isSuperRef.current) && typeDeltaGateRef.current.usable(Date.now())) {
+        const r = await postTypeDelta(ref, token, { signal: ac.signal });
+        const o = typeDeltaOutcome(r ? r.status : null);
+        if (o === "use" || o === "busy") { res = r; typeBytesRef.current.add(wav.size, 0, true); }
+        else if (o === "down") typeDeltaGateRef.current.down(Date.now());
+      }
+      if (!res) {
+        // 🗜️ نفس قاعدة نوافذ اللوحات (`lib/voiceFlac.ts`): FLAC = نفس الصوت بالبِت؛ السيرفر رفضه ⇒ نفس النافذة WAV
+        const body = voiceFlacFor(isSuperRef.current) ? await toFlacBody(wav) : wav;
+        const postType = (b: Blob) => fetch(TRIAL_TYPE_BASE.replace(/\/+$/, "") + "/type", {
+          method: "POST",
+          headers: { "Content-Type": b.type || "audio/wav", "Authorization": "Bearer " + token },
+          body: b,
+          signal: ac.signal,
+        });
+        let sent = body.size;
+        res = await postType(body);
+        if (body !== wav && formatRefused(`http_${res.status}`)) { res = await postType(wav); sent += wav.size; }
+        typeBytesRef.current.add(wav.size, sent, false);
+      }
       if (res.status === 503) return "busy";
       if (!res.ok) return "fail";
       const j = await res.json() as { ok?: boolean; text?: string | null };
@@ -1443,6 +1468,7 @@ export default function RegistrationV2Page() {
     // 🚚 التسلسل الفوري للكل — المالك جرّبه (٢٤ سبتمبر): «شغّال زي الفل، ارفعوه للكل»
     fleetRef.current = new FleetMemory({ sequence: true, firstCar: true });   // 🚚 أول عربية: للكل (المالك جرّبه ٢٤ سبتمبر)
     typeQueueRef.current = []; winBufRef.current = []; askedWinRef.current = new Set(); typeFollowRef.current = []; typeAskQRef.current?.clear();
+    winRefRef.current = new Map(); typeBytesRef.current = new TypeNetBytes();
     const plan = planTrialRun({ base: modelUrl, token: modelToken });
     if (!plan.ok) { setError(plan.message); return; }
     try { ensureSirenAudioUnlocked(); } catch { /* ignore */ }
@@ -1524,6 +1550,7 @@ export default function RegistrationV2Page() {
         flac: voiceFlacFor(isSuperRef.current),
         // 🗜️➕ «الجديد بس» عبر الوسيط (`lib/voiceDelta.ts`) — أي فشل ⇒ نفس النافذة كاملة على الطريق القديم (السوبر أدمن الأول)
         delta: voiceDeltaFor(isSuperRef.current),
+        deltaEmpty: voiceDeltaEmptyFor(isSuperRef.current),
         // 🚚 الأسطول المتسلسل مايتلمّش في لوحة واحدة — «الجديد» بس
         fleetSplit: true,
         fleetSequence: true,
@@ -1813,8 +1840,11 @@ export default function RegistrationV2Page() {
           }
         },
         // 🎯 نخزّن بس — السؤال بيحصل لما لوحة تتأكّد (شوف `winBufRef`).
-        onAudioWindow: (wav, tMs) => {
+        onAudioWindow: (wav, tMs, ref) => {
           winBufRef.current = pruneWindows([...winBufRef.current, { tMs, wav }], tMs);
+          // 🏷️ مدى النافذة عند الوسيط (`lib/voiceTypeDelta.ts`) — بيتشال مع النافذة
+          if (ref) winRefRef.current.set(tMs, ref);
+          for (const k of winRefRef.current.keys()) if (!winBufRef.current.some((w) => w.tMs === k)) winRefRef.current.delete(k);
           followWindow(wav, tMs);
         },
         onSpeech: (active: boolean) => setSpeaking(active),
@@ -1950,6 +1980,8 @@ export default function RegistrationV2Page() {
         try { telSession?.end(why); } catch { /* المراقبة ماتوقّفش حاجة */ }
         // 🗜️ الصوت اللي طلع للنت في الجلسة دي (WAV كان هيبقى كام · اتبعت كام) — الصندوق (`lib/voiceFlac.ts`)
         try { const b = ctrl?.netBytes?.(); if (b && b.windows > 0) diagNote("rv2-bytes", b); } catch { /* ignore */ }
+        // 🏷️ نت أسئلة النوع (`lib/voiceTypeDelta.ts`) — ماكانتش محسوبة في rv2-bytes
+        try { const t = typeBytesRef.current.snapshot(); if (t.asks > 0) diagNote("rv2-type-bytes", t); } catch { /* ignore */ }
         /**
          * 🔧 تحميل هيكل اتأجّل وقت التسجيل (السوبر أدمن) ⇒ دلوقتي، **بعد** ما آخر
          * اللوحات وصلت — قبل سؤال التصدير التلقائي عشان التصدير يلاقيه. لو المندوب

@@ -81,7 +81,7 @@ describe("الربط — المحرّك والصفحة", () => {
     expect(P).toMatch(/flac: voiceFlacFor\(isSuperRef\.current\)/);
     expect(P).toMatch(/const body = voiceFlacFor\(isSuperRef\.current\) \? await toFlacBody\(wav\) : wav;/);
     expect(P).toMatch(/"Content-Type": b\.type \|\| "audio\/wav"/);
-    expect(P).toMatch(/if \(body !== wav && formatRefused\(`http_\$\{res\.status\}`\)\) res = await postType\(wav\);/);
+    expect(P).toMatch(/if \(body !== wav && formatRefused\(`http_\$\{res\.status\}`\)\) \{ res = await postType\(wav\); sent \+= wav\.size; \}/);
     expect(P).toMatch(/diagNote\("rv2-bytes", b\)/);
   });
 });

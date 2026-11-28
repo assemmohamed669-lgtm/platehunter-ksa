@@ -27,6 +27,18 @@ export function voiceDeltaFor(isSuper: boolean): boolean {
   return VOICE_DELTA_FOR_ALL || isSuper === true;
 }
 
+/**
+ * 🐞 (المالك ٢٨ نوفمبر: «اة اعمل كدة وقيس وشوف اكتر حاجه نقدر ننزل فيها … من غير ما نخسر دقه البرنامج») نافذة النطق الكامل
+ * بتيجي **جوّه صوت اتبعت خلاص** ⇒ مافيش جديد ⇒ جسم فاضي ⇒ `postAudioForPlate` كان بيرجّع null من غير كود ⇒ اتحسبت «الوسيط واقع»
+ * ⇒ «الجديد بس» يتقفل دقيقة والنوافذ كلها كاملة. مقيس: ~٤٠٪ بس من النوافذ كانت على الوسيط. الوسيط نفسه بيقبل الجسم الفاضي
+ * (`b == u` ⇒ بيبني من اللي عنده). الإصلاح = نسمح بالجسم الفاضي لطلب الوسيط بس. 🔒 السوبر أدمن الأول.
+ */
+export const VOICE_DELTA_EMPTY_FOR_ALL = false;
+
+export function voiceDeltaEmptyFor(isSuper: boolean): boolean {
+  return VOICE_DELTA_EMPTY_FOR_ALL || isSuper === true;
+}
+
 /** مسار ‎/d/‎ على نفق المجمّع ⇒ 127.0.0.1:8790 (`serving/delta_gateway.py`) */
 export const DELTA_URL = "https://batch.qannas-ksa.com/d/transcribe";
 /** الوسيط وقع ⇒ مانجرّبهوش تاني قبل دقيقة (كل النوافذ على الطريق القديم من غير تأخير) */

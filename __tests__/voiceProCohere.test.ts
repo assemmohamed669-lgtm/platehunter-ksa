@@ -17,7 +17,7 @@ const PAGE = readFileSync(path.join(process.cwd(), "app/(app)/registration-v2/pa
 
 describe("🔒 مين يسأل كوهير من Voice PRO", () => {
   it("🛡️ كل سؤال بيعدّي على طابور الموبايل (سؤال واحد في المرة) — مش fetch على طول", () => {
-    expect(PAGE).toMatch(/typeAskQRef\.current\?\.push\(\{ wav, tMs, forPlates, primary: forPlates\.length === 0 \}\);/);
+    expect(PAGE).toMatch(/typeAskQRef\.current\?\.push\(\{ wav, tMs, forPlates, primary: forPlates\.length === 0, ref: winRefRef\.current\.get\(tMs\) \}\);/);
     expect(PAGE).toMatch(/if \(res\.status === 503\) return "busy";/);
     expect(PAGE).toMatch(/typeAskQRef\.current\?\.clear\(\);/);
   });

@@ -223,6 +223,11 @@ export interface PostAudioOptions {
    * يلحق النافذة على طول بدل ما تستنى محاولة تانية.
    */
   attempts?: number;
+  /**
+   * 🐞 جسم فاضي مسموح — لطلب الوسيط بس (`lib/voiceDelta.ts`): النافذة كلها اتبعتت قبل كده، والوسيط بيبنيها من اللي عنده.
+   * من غيره الجسم الفاضي = مافيش طلب (زي ما كان).
+   */
+  allowEmpty?: boolean;
 }
 
 const MAX_PLATE_CHARS = 64;
@@ -983,7 +988,7 @@ export async function postAudioForPlate(
   try {
     const { transcribeUrl, token, onError, debug } = options;
     if (!transcribeUrl || !token) return null;
-    if (!blob || blob.size <= 0) return null;
+    if (!blob || (blob.size <= 0 && options.allowEmpty !== true)) return null;
     const doFetch = options.fetchImpl === undefined
       ? (typeof fetch === "function" ? fetch : null)
       : options.fetchImpl;

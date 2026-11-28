@@ -16,6 +16,7 @@ import { MissedWindows, REPLAY_MAX_AGE_SEC, canReplay, isStalled } from "./voice
 import { postAudioForPlate } from "./plateJudgeClient";
 import { NetBytes, formatRefused, toFlacBody } from "./voiceFlac";
 import { DELTA_TIMEOUT_MS, DELTA_URL, DeltaState, deltaFailureKind, deltaUrl, newDeltaSid, quantize24 } from "./voiceDelta";
+import type { TypeDeltaRef } from "./voiceTypeDelta";
 import { encodeFlac } from "./flac";
 import { LiveConsensus, drainClockMs } from "./liveConsensus";
 import { FleetMemory } from "./fleetPairs";
@@ -322,6 +323,11 @@ export interface VoicexEngineOpts {
   /** 🗜️➕ «الجديد بس» عبر `serving/delta_gateway.py` (~٣٤٪ من الـWAV) — `lib/voiceDelta.ts`. أي فشل ⇒ الطريق القديم. */
   delta?: boolean;
   /**
+   * 🐞 (`lib/voiceDelta.ts` — `voiceDeltaEmptyFor`) النافذة كلها اتبعتت قبل كده ⇒ طلب الوسيط **بجسم فاضي** بدل ما يتحسب
+   * «الوسيط واقع» ويقفل «الجديد بس» دقيقة. من غيره ⇒ زي النهارده بالحرف.
+   */
+  deltaEmpty?: boolean;
+  /**
    * سقف الطلبات المتوازية. الافتراضي `MAX_INFLIGHT` — **ماترفعوش إلا لو
    * السيرفر أعلن سقفه فعلاً** (اقرا التحذير فوق الثابت).
    */
@@ -492,7 +498,7 @@ export interface VoicexEngineOpts {
    * **العميل** هو اللي بينده سيرفر النوع» (`deploy/نشر-على-كوريا.md`).
    * `tMs` نفس زمن اللوحة فالمطابقة بينهم مضمونة.
    */
-  onAudioWindow?: (wav: Blob, tMs: number) => void;
+  onAudioWindow?: (wav: Blob, tMs: number, ref?: TypeDeltaRef) => void;
   /**
    * 🔬 **كل قراءة خام من الموديل** — قبل الإجماع وقبل أي فلترة.
    *
@@ -554,6 +560,7 @@ export async function startVoicexEngine(opts: VoicexEngineOpts): Promise<VoicexE
   /** 🗜️➕ (`lib/voiceDelta.ts`) «الجديد بس» — جلسة جديدة مع كل «ابدأ»؛ من غيره ⇒ الطريق القديم بالحرف */
   const deltaState = opts.delta === true ? new DeltaState(newDeltaSid()) : null;
   let deltaHits = 0;
+  const deltaEmptyOn = opts.deltaEmpty === true;
   let inflight = 0;
   let fails = 0;
   let speaking = false;        // الـVad بيقول دلوقتي فيه كلام؟
@@ -1037,7 +1044,7 @@ export async function startVoicexEngine(opts: VoicexEngineOpts): Promise<VoicexE
           let dErr: string | null = null;
           resp = await postAudioForPlate(dBody, {
             transcribeUrl: deltaUrl(DELTA_URL, deltaState.sid, { a: delta.a, b: delta.b, u, rate: delta.rate }),
-            token: opts.token, mimeType: "audio/flac", timeoutMs: DELTA_TIMEOUT_MS, attempts: 1, agentId: opts.agentId,
+            token: opts.token, mimeType: "audio/flac", timeoutMs: DELTA_TIMEOUT_MS, attempts: 1, allowEmpty: deltaEmptyOn, agentId: opts.agentId,
             onError: (code: string) => { dErr = code; },
           });
           sentBytes += dBody.size;
@@ -1195,12 +1202,13 @@ export async function startVoicexEngine(opts: VoicexEngineOpts): Promise<VoicexE
     inflight += 1;
     if (probe) { probing = true; probeStartedAt = Date.now(); probeFailCode = null; }
     opts.onStatus?.("processing");
-    try { opts.onAudioWindow?.(wav, tMs); } catch { /* ignore */ }
     // 🗜️➕ (`lib/voiceDelta.ts`) «الجديد بس»: نفس عيّنات النافذة دي بأرقامها — مش للإعادة ولا الجسّة (دول على القديم)
     let delta: ReturnType<typeof mic.sliceRaw> = null;
     try {
       delta = deltaState && !isReplay && !probe && deltaState.usable(Date.now()) ? mic.sliceRaw(fromSec, toSec, 0.2) : null;
     } catch { delta = null; /* أي غلط ⇒ الطريق القديم */ }
+    // 🏷️ (`lib/voiceTypeDelta.ts`) ومعاها مداها عند الوسيط — عشان سؤال النوع مايرفعش نفس الصوت تاني
+    try { opts.onAudioWindow?.(wav, tMs, delta && deltaState ? { sid: deltaState.sid, a: delta.a, b: delta.b, rate: delta.rate } : undefined); } catch { /* ignore */ }
     const pr = sendWav(wav, tMs, (ok) => {
       if (!FIXES) return;
       networkOk = ok;
