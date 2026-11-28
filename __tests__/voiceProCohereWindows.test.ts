@@ -91,7 +91,7 @@ describe("ربط الصفحة", () => {
   });
 
   it("كل نافذة جديدة بتتعدّى على الطابور (`followUpAsks`) — والطابور بيتصفّر مع كل تشغيل", () => {
-    expect(PAGE).toMatch(/onAudioWindow: \(wav, tMs\) => \{\s*winBufRef\.current = pruneWindows\(\[\.\.\.winBufRef\.current, \{ tMs, wav \}\], tMs\);\s*followWindow\(wav, tMs\);/);
+    expect(PAGE).toMatch(/onAudioWindow: \(wav, tMs, ref\) => \{\s*winBufRef\.current = pruneWindows\(\[\.\.\.winBufRef\.current, \{ tMs, wav \}\], tMs\);[\s\S]{0,400}?followWindow\(wav, tMs\);/);
     expect(PAGE).toMatch(/typeQueueRef\.current = \[\]; winBufRef\.current = \[\]; askedWinRef\.current = new Set\(\); typeFollowRef\.current = \[\];/);
   });
 });

@@ -84,6 +84,8 @@ const LIGHT_NOTES = new Set([
   "rv2-rec", "rv2-wanted", "rv2-alert", "rv2-export", "rv2-mic",
   // 🗜️ حجم الصوت اللي طلع للنت في كل جلسة Voice PRO (`lib/voiceFlac.ts` — المالك ٢٦ نوفمبر: «بيستهلك انترنت كتير جدا»)
   "rv2-bytes",
+  // 🏷️ نت أسئلة النوع في الجلسة (`lib/voiceTypeDelta.ts` — المالك ٢٨ نوفمبر)
+  "rv2-type-bytes",
   "siren", "siren-2s", "siren-stop",
   "wake", "wake-lost",
 ]);

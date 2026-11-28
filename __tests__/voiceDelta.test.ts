@@ -106,7 +106,7 @@ describe("الربط — المحرّك والميك والصفحة", () => {
   it("المحرّك: «الجديد بس» الأول (مش الإعادة ولا الجسّة) — وأي فشل ⇒ نفس النافذة على الطريق القديم", () => {
     expect(E).toMatch(/delta = deltaState && !isReplay && !probe && deltaState\.usable\(Date\.now\(\)\) \? mic\.sliceRaw\(fromSec, toSec, 0\.2\) : null;/);
     expect(E).toMatch(/timeoutMs: DELTA_TIMEOUT_MS, attempts: 1/);
-    expect(E).toMatch(/if \(resp\) deltaHits \+= 1;\s*else if \(deltaFailureKind\(dErr\) === "missing"\) deltaState\.missing\(\);\s*else deltaState\.down\(Date\.now\(\)\);/);
+    expect(E).toMatch(/if \(resp\) deltaHits \+= 1;\s*else if \(deltaFailureKind\(dErr\) === "missing"\) deltaState\.missing\(\);\s*(?:else if \(dErr === "http_412"\) \{[^\n]*\}\s*)?else deltaState\.down\(Date\.now\(\)\);/);
     expect(E).toMatch(/if \(!resp\) \{\s*const body = flacOn \? await toFlacBody\(wav\) : wav;/);
     // 🛟 أي استثناء في «الجديد بس» ⇒ الطريق القديم (النافذة مابتضيعش)
     expect(E).toMatch(/\} catch \{\s*resp = null;\s*deltaState\.down\(Date\.now\(\)\);\s*\}/);
@@ -115,5 +115,14 @@ describe("الربط — المحرّك والميك والصفحة", () => {
 
   it("الصفحة: للسوبر أدمن الأول", () => {
     expect(P).toMatch(/delta: voiceDeltaFor\(isSuperRef\.current\)/);
+  });
+});
+
+describe("DeltaState.kill — البصمة ماطابقتش ٣ مرات", () => {
+  it("الجلسة كلها على الطريق القديم", () => {
+    const s = new DeltaState("abcdefgh12");
+    s.kill();
+    expect(s.usable(Date.now() + 10 * 60_000)).toBe(false);
+    expect(s.plan(0, 100)).toBe(0);
   });
 });
