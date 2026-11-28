@@ -15,8 +15,11 @@
  * كوهير مزحوم (٥٠٣) ⇒ «مزحوم» زي النهارده بالظبط (مانرفعش نفس الطلب تاني لنفس السيرفر المزحوم).
  */
 
-/** 🔒 السوبر أدمن الأول (قاعدة المالك) — الفتح للكل بعد تجربته. */
-export const VOICE_TYPE_DELTA_FOR_ALL = false;
+/**
+ * 🟢 للكل — المالك (٢٩ نوفمبر ٢٠٢٦) بعد المراجعة: «لو ملقتش فيه اي تأثير سلبي … انشر للكل». مقيس: ١٢٠/١٢٠ نفس النص بالحرف،
+ * والسؤال عبر الوسيط ~٠.٤ث (المهلة ٤ث). الرجوع: هنا `false`، أو وقّف الوسيط ⇒ كل سؤال على الطريق القديم لوحده.
+ */
+export const VOICE_TYPE_DELTA_FOR_ALL = true;
 
 export function voiceTypeDeltaFor(isSuper: boolean): boolean {
   return VOICE_TYPE_DELTA_FOR_ALL || isSuper === true;

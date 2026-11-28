@@ -20,14 +20,14 @@ import {
 const okJson = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
 
-describe("مين (السوبر أدمن الأول — قاعدة المالك)", () => {
-  it("الجسم الفاضي و سؤال النوع عبر الوسيط: السوبر أدمن بس لحد ما المالك يجرّب", () => {
-    expect(VOICE_DELTA_EMPTY_FOR_ALL).toBe(false);
+describe("مين (للكل — المالك ٢٩ نوفمبر بعد المراجعة)", () => {
+  it("الجسم الفاضي و سؤال النوع عبر الوسيط: للكل", () => {
+    expect(VOICE_DELTA_EMPTY_FOR_ALL).toBe(true);
     expect(voiceDeltaEmptyFor(true)).toBe(true);
-    expect(voiceDeltaEmptyFor(false)).toBe(false);
-    expect(VOICE_TYPE_DELTA_FOR_ALL).toBe(false);
+    expect(voiceDeltaEmptyFor(false)).toBe(true);
+    expect(VOICE_TYPE_DELTA_FOR_ALL).toBe(true);
     expect(voiceTypeDeltaFor(true)).toBe(true);
-    expect(voiceTypeDeltaFor(false)).toBe(false);
+    expect(voiceTypeDeltaFor(false)).toBe(true);
   });
 });
 
