@@ -90,8 +90,9 @@ describe("الربط — المحرّك والميك والصفحة", () => {
     for (const line of [
       "const from = Math.max(0, fromSec - paddingSec);",
       "const to = toSec + paddingSec;",
-      "const absoluteStart = Math.floor(from * rate) - this.droppedSamples;",
-      "const absoluteEnd = Math.ceil(to * rate) - this.droppedSamples;",
+      // 🎯 الخام بعدّاد قصّه هو (`rawDroppedSamples` — __tests__/micRawIndex.test.ts) في الاتنين
+      "const absoluteStart = Math.floor(from * rate) - dropped;",
+      "const absoluteEnd = Math.ceil(to * rate) - dropped;",
       "const start = Math.max(0, absoluteStart);",
       "const end = Math.min(audio.length, absoluteEnd);",
       "if (end - start < rate * 0.2) return null;",
@@ -100,7 +101,9 @@ describe("الربط — المحرّك والميك والصفحة", () => {
       expect(body("sliceRaw(fromSec")).toContain(line);
     }
     expect(body("sliceRaw(fromSec")).toContain("const audio = this.getAudio(true);");
-    expect(body("sliceRaw(fromSec")).toContain("a: this.droppedSamples + start, b: this.droppedSamples + end");
+    expect(body("sliceWav(fromSec")).toContain("const dropped = raw ? this.rawDroppedSamples : this.droppedSamples;");
+    expect(body("sliceRaw(fromSec")).toContain("const dropped = this.rawDroppedSamples;");
+    expect(body("sliceRaw(fromSec")).toContain("a: dropped + start, b: dropped + end");
   });
 
   it("المحرّك: «الجديد بس» الأول (مش الإعادة ولا الجسّة) — وأي فشل ⇒ نفس النافذة على الطريق القديم", () => {
