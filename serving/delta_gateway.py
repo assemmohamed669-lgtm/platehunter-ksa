@@ -20,7 +20,13 @@ Voice PRO بيبعت نافذة ٥.٤ث كل ١.٥ث ⇒ كل ثانية صوت 
 ~٠.١٢٪ من العيّنات بـ١/٣٢٧٦٨ (تقريب ٢٤-بت) — أصغر من فرق سيرفر اللوحات نفسه بين طلبين متطابقين (تجميع الكارت).
 
 POST /d/transcribe?sid=&a=&b=&u=&rate=   ترويسة X-Plate-Token (نفس توكن المناديب) · جسم FLAC ٢٤-بت للعيّنات [u, b)
+POST /d/type?sid=&a=&b=&rate=            ترويسة Authorization: Bearer (نفس المفتاح) · **جسم فاضي** — سؤال النوع (كوهير)
 GET  /d/health
+
+🏷️ (المالك ٢٨ نوفمبر: «اة اعمل كدة وقيس وشوف اكتر حاجه نقدر ننزل فيها … من غير ما نخسر دقه البرنامج»)
+سؤال النوع كان بيرفع النافذة كاملة تاني (٢–٣ مرات لكل لوحة ⇒ ~٣٥٪ من نت Voice PRO). صوتها هنا أصلاً ⇒ `/d/type` بيبني
+**نفس النافذة** من صوت الجلسة ويسلّمها WAV لـ type_fwd (127.0.0.1:8762 — نفس اللي النفق بيوصّله النهارده). مش موجودة ⇒
+٤٠٩ والموبايل بيسأل بالنافذة كاملة زي النهارده.
 """
 from __future__ import annotations
 
@@ -46,6 +52,7 @@ except Exception:  # الاختبارات المحلية بتحقن فك الت�
 
 TOKEN = os.environ.get("PLATE_JUDGE_TOKEN", "")
 UPSTREAM = os.environ.get("DELTA_UPSTREAM", "http://127.0.0.1:8761/transcribe")
+TYPE_UPSTREAM = os.environ.get("DELTA_TYPE_UPSTREAM", "http://127.0.0.1:8762/type")
 SCALE24 = 8388607.0
 MAX_WINDOW_S = 10.0
 KEEP_S = 150.0              # صوت الجلسة اللي بيتحفظ (النافذة ٥.٤ث — والإعادة بتبعت كامل أصلاً)
@@ -168,7 +175,9 @@ class Session:
 
 SESSIONS: dict[str, Session] = {}
 S_LOCK = threading.Lock()
-STATS = {"req": 0, "served": 0, "missing": 0, "bad": 0, "up_err": 0, "bytes_in": 0, "bytes_win": 0}
+STATS = {"req": 0, "served": 0, "missing": 0, "bad": 0, "up_err": 0, "bytes_in": 0, "bytes_win": 0,
+         # 🏷️ أسئلة النوع (`/d/type`)
+         "t_req": 0, "t_served": 0, "t_missing": 0, "t_busy": 0, "t_up_err": 0, "t_bytes_win": 0}
 
 
 def session(sid: str) -> Session:
@@ -212,6 +221,17 @@ def forward(wav: bytes, token: str, agent: str, timeout: float = 30.0) -> tuple[
         return e.code, e.read()
 
 
+def forward_type(wav: bytes, auth: str, timeout: float = 15.0) -> tuple[int, bytes]:
+    """نفس الطلب اللي الموبايل بيبعته لـ type.qannas-ksa.com/type — بس النافذة مبنية هنا."""
+    req = urllib.request.Request(TYPE_UPSTREAM, data=wav, method="POST",
+                                 headers={"Content-Type": "audio/wav", "Authorization": auth})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -224,7 +244,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", o)
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "X-Plate-Token, Content-Type, X-Agent-Id")
+            self.send_header("Access-Control-Allow-Headers", "X-Plate-Token, Content-Type, X-Agent-Id, Authorization")
             self.send_header("Access-Control-Max-Age", "86400")
 
     def _send(self, code: int, body: bytes, ctype: str = "application/json; charset=utf-8"):
@@ -256,6 +276,8 @@ class Handler(BaseHTTPRequestHandler):
         p = urlparse(self.path)
         n = int(self.headers.get("Content-Length", 0) or 0)
         raw = self.rfile.read(n) if n else b""
+        if p.path == "/d/type":
+            return self._type(p)
         if p.path != "/d/transcribe":
             return self._json(404, {"error": "not found"})
         STATS["req"] += 1
@@ -299,6 +321,41 @@ class Handler(BaseHTTPRequestHandler):
             STATS["served"] += 1
         else:
             STATS["up_err"] += 1
+        return self._send(code, body)
+
+    def _type(self, p):
+        """🏷️ سؤال النوع من صوت الجلسة اللي هنا أصلاً — الموبايل مابيرفعش صوت."""
+        STATS["t_req"] += 1
+        auth = self.headers.get("Authorization", "")
+        if not TOKEN or auth != "Bearer " + TOKEN:
+            return self._json(401, {"error": "bad token"})
+        q = parse_qs(p.query)
+        try:
+            sid = q["sid"][0]
+            a, b, rate = (int(q[k][0]) for k in ("a", "b", "rate"))
+            if not SID_RE.match(sid) or not (0 <= a < b) or not (8000 <= rate <= 48000) or b - a > MAX_WINDOW_S * rate:
+                raise ValueError("range")
+        except Exception:
+            STATS["bad"] += 1
+            return self._json(400, {"error": "bad params"})
+        with S_LOCK:
+            sess = SESSIONS.get(sid)          # مابنعملش جلسة جديدة — سؤال من غير صوت قبله = ٤٠٩
+        wav = build_window(sess, a, b, rate) if sess is not None else None
+        if wav is None:
+            STATS["t_missing"] += 1
+            return self._json(409, {"error": "missing"})
+        STATS["t_bytes_win"] += len(wav)
+        try:
+            code, body = forward_type(wav, auth)
+        except Exception:
+            STATS["t_up_err"] += 1
+            return self._json(502, {"error": "upstream"})
+        if code == 200:
+            STATS["t_served"] += 1
+        elif code == 503:
+            STATS["t_busy"] += 1
+        else:
+            STATS["t_up_err"] += 1
         return self._send(code, body)
 
 
