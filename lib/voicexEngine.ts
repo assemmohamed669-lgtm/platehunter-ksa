@@ -17,6 +17,7 @@ import { postAudioForPlate } from "./plateJudgeClient";
 import { NetBytes, formatRefused, toFlacBody } from "./voiceFlac";
 import { DELTA_TIMEOUT_MS, DELTA_URL, DeltaState, deltaFailureKind, deltaUrl, newDeltaSid, quantize24 } from "./voiceDelta";
 import type { TypeDeltaRef } from "./voiceTypeDelta";
+import { exactFor, exactQuery, type DeltaExact } from "./voiceDeltaFix";
 import { encodeFlac } from "./flac";
 import { LiveConsensus, drainClockMs } from "./liveConsensus";
 import { FleetMemory } from "./fleetPairs";
@@ -328,6 +329,11 @@ export interface VoicexEngineOpts {
    */
   deltaEmpty?: boolean;
   /**
+   * 🎯 (`lib/voiceDeltaFix.ts` — `voiceDeltaExactFor`) الوسيط يطلّع **نفس بايتات النافذة بالظبط** (تصحيحات + بصمة) أو يرفض ٤١٢
+   * والنافذة تتبعت كاملة. مش متاح لنافذة ⇒ الطريق القديم لها (مابنبعتش نسخة مش مضمونة).
+   */
+  exact?: boolean;
+  /**
    * سقف الطلبات المتوازية. الافتراضي `MAX_INFLIGHT` — **ماترفعوش إلا لو
    * السيرفر أعلن سقفه فعلاً** (اقرا التحذير فوق الثابت).
    */
@@ -561,6 +567,8 @@ export async function startVoicexEngine(opts: VoicexEngineOpts): Promise<VoicexE
   const deltaState = opts.delta === true ? new DeltaState(newDeltaSid()) : null;
   let deltaHits = 0;
   const deltaEmptyOn = opts.deltaEmpty === true;
+  const exactOn = opts.exact === true && deltaState !== null;
+  let deltaMismatch = 0;
   let inflight = 0;
   let fails = 0;
   let speaking = false;        // الـVad بيقول دلوقتي فيه كلام؟
@@ -1015,7 +1023,7 @@ export async function startVoicexEngine(opts: VoicexEngineOpts): Promise<VoicexE
      */
     probe = false,
     /** 🗜️➕ عيّنات النافذة الخام بأرقامها (`mic.sliceRaw`) — موجودة ⇒ «الجديد بس» الأول (`lib/voiceDelta.ts`). */
-    delta: { a: number; b: number; raw: Float32Array; rate: number } | null = null,
+    delta: { a: number; b: number; raw: Float32Array; rate: number; exact?: DeltaExact } | null = null,
   ): Promise<void> {
     try {
       // 🔍 `onError` بيدّي **الكود الحقيقي** (`http_503` · `timeout` ·
@@ -1038,18 +1046,21 @@ export async function startVoicexEngine(opts: VoicexEngineOpts): Promise<VoicexE
         // 🛟 أي استثناء هنا (تشفير/Blob/…) ⇒ «الجديد بس» يتقفل دقيقة والنافذة تكمّل على الطريق القديم تحت — مابتضيعش
         try {
           const u = deltaState.plan(delta.a, delta.b);
-          const up = u < delta.b ? encodeFlac(quantize24(delta.raw.subarray(u - delta.a)), delta.rate, 24) : new Uint8Array(0);
+          // 🎯 طبق الأصل: نفس أرقام ٢٤-بت اللي اتحسب منها التصحيح (`exactFor`) + التصحيح في آخر الجسم
+          const q = delta.exact ? delta.exact.q.subarray(u - delta.a) : quantize24(delta.raw.subarray(u - delta.a));
+          const up = u < delta.b ? encodeFlac(q, delta.rate, 24) : new Uint8Array(0);
           deltaState.sent(delta.b);
-          const dBody = new Blob([up as BlobPart], { type: "audio/flac" });
+          const dBody = new Blob([up as BlobPart, (delta.exact?.fix ?? new Uint8Array(0)) as BlobPart], { type: "audio/flac" });
           let dErr: string | null = null;
           resp = await postAudioForPlate(dBody, {
-            transcribeUrl: deltaUrl(DELTA_URL, deltaState.sid, { a: delta.a, b: delta.b, u, rate: delta.rate }),
-            token: opts.token, mimeType: "audio/flac", timeoutMs: DELTA_TIMEOUT_MS, attempts: 1, allowEmpty: deltaEmptyOn, agentId: opts.agentId,
+            transcribeUrl: deltaUrl(DELTA_URL, deltaState.sid, { a: delta.a, b: delta.b, u, rate: delta.rate }) + (delta.exact ? exactQuery(delta.exact) : ""),
+            token: opts.token, mimeType: "audio/flac", timeoutMs: DELTA_TIMEOUT_MS, attempts: 1, allowEmpty: deltaEmptyOn || exactOn, agentId: opts.agentId,
             onError: (code: string) => { dErr = code; },
           });
           sentBytes += dBody.size;
           if (resp) deltaHits += 1;
           else if (deltaFailureKind(dErr) === "missing") deltaState.missing();
+          else if (dErr === "http_412") { deltaMismatch += 1; if (deltaMismatch >= 3) deltaState.kill(); else deltaState.down(Date.now()); }
           else deltaState.down(Date.now());
         } catch {
           resp = null;
@@ -1203,12 +1214,23 @@ export async function startVoicexEngine(opts: VoicexEngineOpts): Promise<VoicexE
     if (probe) { probing = true; probeStartedAt = Date.now(); probeFailCode = null; }
     opts.onStatus?.("processing");
     // 🗜️➕ (`lib/voiceDelta.ts`) «الجديد بس»: نفس عيّنات النافذة دي بأرقامها — مش للإعادة ولا الجسّة (دول على القديم)
-    let delta: ReturnType<typeof mic.sliceRaw> = null;
+    let delta: (NonNullable<ReturnType<typeof mic.sliceRaw>> & { exact?: DeltaExact }) | null = null;
     try {
       delta = deltaState && !isReplay && !probe && deltaState.usable(Date.now()) ? mic.sliceRaw(fromSec, toSec, 0.2) : null;
     } catch { delta = null; /* أي غلط ⇒ الطريق القديم */ }
+    // 🎯 (`lib/voiceDeltaFix.ts`) طبق الأصل: التصحيح والبصمة للنافذة دي — مش متاح ⇒ الطريق القديم (مش نسخة تقريبية)
+    if (delta && exactOn) {
+      let ex: DeltaExact | null = null;
+      try { ex = exactFor(delta.raw); } catch { ex = null; }
+      delta = ex ? { ...delta, exact: ex } : null;
+    }
     // 🏷️ (`lib/voiceTypeDelta.ts`) ومعاها مداها عند الوسيط — عشان سؤال النوع مايرفعش نفس الصوت تاني
-    try { opts.onAudioWindow?.(wav, tMs, delta && deltaState ? { sid: deltaState.sid, a: delta.a, b: delta.b, rate: delta.rate } : undefined); } catch { /* ignore */ }
+    try {
+      opts.onAudioWindow?.(wav, tMs, delta && deltaState ? {
+        sid: deltaState.sid, a: delta.a, b: delta.b, rate: delta.rate,
+        ...(delta.exact ? { fix: delta.exact.fix, h: delta.exact.h } : {}),
+      } : undefined);
+    } catch { /* ignore */ }
     const pr = sendWav(wav, tMs, (ok) => {
       if (!FIXES) return;
       networkOk = ok;

@@ -69,6 +69,7 @@ import { appInBackground, onAppState, pageVisibility } from "@/lib/appForeground
 import { PushRepeater, WantedBgHold, postWantedSelfPush, wantedBgAlertFor, wantedBgPlan, type WantedBgPlan } from "@/lib/wantedBgAlert";
 import { formatRefused, toFlacBody, voiceFlacFor } from "@/lib/voiceFlac";
 import { voiceDeltaEmptyFor, voiceDeltaFor } from "@/lib/voiceDelta";
+import { voiceDeltaExactFor } from "@/lib/voiceDeltaFix";
 import {
   TypeDeltaGate, TypeNetBytes, postTypeDelta, typeDeltaOutcome, voiceTypeDeltaFor, type TypeDeltaRef,
 } from "@/lib/voiceTypeDelta";
@@ -1349,10 +1350,11 @@ export default function RegistrationV2Page() {
        * 🏷️ (`lib/voiceTypeDelta.ts` — المالك ٢٨ نوفمبر: «… من غير ما نخسر دقه البرنامج») صوت النافذة دي عند الوسيط أصلاً ⇒
        * نسأل بمداها بس (جسم فاضي) وهو بيبني **نفس النافذة** ويسأل كوهير. الصوت مش عنده/الوسيط مش تمام ⇒ القديم تحت زي النهارده.
        */
-      if (ref && voiceTypeDeltaFor(isSuperRef.current) && typeDeltaGateRef.current.usable(Date.now())) {
+      // 🎯 بس لو النافذة طبق الأصل (فيها بصمة) ⇒ كوهير بيسمع نفس البايتات بالظبط (`lib/voiceDeltaFix.ts`)
+      if (ref?.h && voiceTypeDeltaFor(isSuperRef.current) && typeDeltaGateRef.current.usable(Date.now())) {
         const r = await postTypeDelta(ref, token, { signal: ac.signal });
         const o = typeDeltaOutcome(r ? r.status : null);
-        if (o === "use" || o === "busy") { res = r; typeBytesRef.current.add(wav.size, 0, true); }
+        if (o === "use" || o === "busy") { res = r; typeBytesRef.current.add(wav.size, ref.fix?.length ?? 0, true); }
         else if (o === "down") typeDeltaGateRef.current.down(Date.now());
       }
       if (!res) {
@@ -1551,6 +1553,7 @@ export default function RegistrationV2Page() {
         // 🗜️➕ «الجديد بس» عبر الوسيط (`lib/voiceDelta.ts`) — أي فشل ⇒ نفس النافذة كاملة على الطريق القديم (السوبر أدمن الأول)
         delta: voiceDeltaFor(isSuperRef.current),
         deltaEmpty: voiceDeltaEmptyFor(isSuperRef.current),
+        exact: voiceDeltaExactFor(isSuperRef.current),
         // 🚚 الأسطول المتسلسل مايتلمّش في لوحة واحدة — «الجديد» بس
         fleetSplit: true,
         fleetSequence: true,

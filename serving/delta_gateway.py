@@ -27,6 +27,11 @@ GET  /d/health
 سؤال النوع كان بيرفع النافذة كاملة تاني (٢–٣ مرات لكل لوحة ⇒ ~٣٥٪ من نت Voice PRO). صوتها هنا أصلاً ⇒ `/d/type` بيبني
 **نفس النافذة** من صوت الجلسة ويسلّمها WAV لـ type_fwd (127.0.0.1:8762 — نفس اللي النفق بيوصّله النهارده). مش موجودة ⇒
 ٤٠٩ والموبايل بيسأل بالنافذة كاملة زي النهارده.
+
+🎯 **نسخة طبق الأصل** (`&c=&h=`): كوهير طلع حسّاس لفرق التقريب الصغير (نفس النافذة مرتين ⇒ نفس النص ٤٠/٤٠، بس المبنية هنا ⇒
+٣٧/٤٠). فالموبايل بيبعت آخر الجسم **تصحيحات** (`c` بايت: لكل عيّنة مختلفة varint المسافة + int8 الفرق — ~٢٠٠ بايت) و**بصمة**
+(`h` = CRC32 لعيّنات النافذة بتاعته). الوسيط بيصحّح ويتأكد إن البصمة طابقت ⇒ **نفس بايتات الموبايل بالظبط** تروح للموديل
+وكوهير. ماطابقتش ⇒ ٤١٢ ومابيبعتش حاجة (الموبايل يبعت كامل زي النهارده). من غير `h` ⇒ زي الأول بالحرف (للنسخ القديمة).
 """
 from __future__ import annotations
 
@@ -39,6 +44,7 @@ import sys
 import threading
 import time
 import urllib.error
+import zlib
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -177,7 +183,9 @@ SESSIONS: dict[str, Session] = {}
 S_LOCK = threading.Lock()
 STATS = {"req": 0, "served": 0, "missing": 0, "bad": 0, "up_err": 0, "bytes_in": 0, "bytes_win": 0,
          # 🏷️ أسئلة النوع (`/d/type`)
-         "t_req": 0, "t_served": 0, "t_missing": 0, "t_busy": 0, "t_up_err": 0, "t_bytes_win": 0}
+         "t_req": 0, "t_served": 0, "t_missing": 0, "t_busy": 0, "t_up_err": 0, "t_bytes_win": 0,
+         # 🎯 طبق الأصل: اتصحّحت وطابقت البصمة · ماطابقتش (٤١٢)
+         "exact": 0, "mismatch": 0}
 
 
 def session(sid: str) -> Session:
@@ -200,12 +208,60 @@ def sweeper() -> None:
                 SESSIONS.pop(k, None)
 
 
-def build_window(sess: Session, a: int, b: int, rate: int, wait_s: float = WAIT_MISSING_S) -> bytes | None:
+def build_pcm(sess: Session, a: int, b: int, wait_s: float = WAIT_MISSING_S) -> np.ndarray | None:
     raw = sess.wait_get(a, b, wait_s)
     if raw is None:
         return None
     x32 = (raw.astype(np.float64) / SCALE24).astype(np.float32)
-    return wav_bytes(normalize_like_app(x32), rate)
+    return normalize_like_app(x32)
+
+
+def build_window(sess: Session, a: int, b: int, rate: int, wait_s: float = WAIT_MISSING_S) -> bytes | None:
+    pcm = build_pcm(sess, a, b, wait_s)
+    return None if pcm is None else wav_bytes(pcm, rate)
+
+
+MAX_FIX_BYTES = 65536
+
+
+def apply_fix(pcm: np.ndarray, fix: bytes) -> np.ndarray | None:
+    """تصحيحات الموبايل (`encodeFix` في lib/voiceDeltaFix.ts): varint(المسافة) + int8(الفرق) لكل عيّنة. أي حاجة مش منطقية ⇒ None."""
+    out = pcm.astype(np.int32)
+    i, p, n = -1, 0, len(fix)
+    while p < n:
+        gap = shift = 0
+        while True:
+            if p >= n or shift > 28:
+                return None
+            byte = fix[p]
+            p += 1
+            gap |= (byte & 0x7F) << shift
+            shift += 7
+            if not byte & 0x80:
+                break
+        if p >= n or gap < 1:
+            return None
+        d = fix[p] - 256 if fix[p] > 127 else fix[p]
+        p += 1
+        i += gap
+        if i >= len(out) or d == 0:
+            return None
+        out[i] += d
+    if len(out) and (out.min() < -32768 or out.max() > 32767):
+        return None
+    return out.astype(np.int16)
+
+
+def exact_pcm(pcm: np.ndarray, fix: bytes, h: str) -> np.ndarray | None:
+    """تصحيح + تأكيد البصمة. None ⇒ مش نفس بايتات الموبايل (مابيتبعتش)."""
+    fixed = apply_fix(pcm, fix)
+    if fixed is None:
+        return None
+    try:
+        want = int(h, 16)
+    except Exception:
+        return None
+    return fixed if (zlib.crc32(fixed.astype("<i2").tobytes()) & 0xFFFFFFFF) == want else None
 
 
 # ═════════════════════════════════════════════════════════════ HTTP
@@ -277,7 +333,7 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0) or 0)
         raw = self.rfile.read(n) if n else b""
         if p.path == "/d/type":
-            return self._type(p)
+            return self._type(p, raw)
         if p.path != "/d/transcribe":
             return self._json(404, {"error": "not found"})
         STATS["req"] += 1
@@ -291,9 +347,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("range")
             if b - a > MAX_WINDOW_S * rate or b == a:
                 raise ValueError("window")
+            h = q["h"][0] if "h" in q else None          # 🎯 طبق الأصل
+            c = int(q["c"][0]) if "c" in q else 0
+            if c < 0 or c > len(raw) or c > MAX_FIX_BYTES:
+                raise ValueError("fix")
         except Exception:
             STATS["bad"] += 1
             return self._json(400, {"error": "bad params"})
+        fix = raw[len(raw) - c:] if c else b""
+        raw = raw[: len(raw) - c] if c else raw
         sess = session(sid)
         if b > u:
             try:
@@ -307,10 +369,17 @@ class Handler(BaseHTTPRequestHandler):
             STATS["bytes_in"] += len(raw)
             sess.add(u, arr)
             sess.trim(rate)
-        wav = build_window(sess, a, b, rate)
-        if wav is None:
+        pcm = build_pcm(sess, a, b)
+        if pcm is None:
             STATS["missing"] += 1
             return self._json(409, {"error": "missing"})
+        if h is not None:
+            pcm = exact_pcm(pcm, fix, h)
+            if pcm is None:
+                STATS["mismatch"] += 1
+                return self._json(412, {"error": "mismatch"})
+            STATS["exact"] += 1
+        wav = wav_bytes(pcm, rate)
         STATS["bytes_win"] += len(wav)
         try:
             code, body = forward(wav, self.headers.get("X-Plate-Token", ""), self.headers.get("X-Agent-Id", ""))
@@ -323,27 +392,38 @@ class Handler(BaseHTTPRequestHandler):
             STATS["up_err"] += 1
         return self._send(code, body)
 
-    def _type(self, p):
+    def _type(self, p, body: bytes = b""):
         """🏷️ سؤال النوع من صوت الجلسة اللي هنا أصلاً — الموبايل مابيرفعش صوت."""
         STATS["t_req"] += 1
         auth = self.headers.get("Authorization", "")
         if not TOKEN or auth != "Bearer " + TOKEN:
             return self._json(401, {"error": "bad token"})
         q = parse_qs(p.query)
+        fix = body
         try:
             sid = q["sid"][0]
             a, b, rate = (int(q[k][0]) for k in ("a", "b", "rate"))
             if not SID_RE.match(sid) or not (0 <= a < b) or not (8000 <= rate <= 48000) or b - a > MAX_WINDOW_S * rate:
                 raise ValueError("range")
+            if len(fix) > MAX_FIX_BYTES:
+                raise ValueError("fix")
+            h = q["h"][0] if "h" in q else None          # 🎯 طبق الأصل (الجسم = التصحيحات)
         except Exception:
             STATS["bad"] += 1
             return self._json(400, {"error": "bad params"})
         with S_LOCK:
             sess = SESSIONS.get(sid)          # مابنعملش جلسة جديدة — سؤال من غير صوت قبله = ٤٠٩
-        wav = build_window(sess, a, b, rate) if sess is not None else None
-        if wav is None:
+        pcm = build_pcm(sess, a, b) if sess is not None else None
+        if pcm is None:
             STATS["t_missing"] += 1
             return self._json(409, {"error": "missing"})
+        if h is not None:
+            pcm = exact_pcm(pcm, fix, h)
+            if pcm is None:
+                STATS["mismatch"] += 1
+                return self._json(412, {"error": "mismatch"})
+            STATS["exact"] += 1
+        wav = wav_bytes(pcm, rate)
         STATS["t_bytes_win"] += len(wav)
         try:
             code, body = forward_type(wav, auth)

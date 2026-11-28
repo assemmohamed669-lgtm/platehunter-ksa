@@ -116,4 +116,10 @@ export class DeltaState {
     this.offUntil = now + DELTA_OFF_MS;
     this.sentEnd = -1;
   }
+
+  /** 🎯 البصمة ماطابقتش ٣ مرات (`lib/voiceDeltaFix.ts`) ⇒ باقي الجلسة على الطريق القديم */
+  kill(): void {
+    this.offUntil = Number.POSITIVE_INFINITY;
+    this.sentEnd = -1;
+  }
 }

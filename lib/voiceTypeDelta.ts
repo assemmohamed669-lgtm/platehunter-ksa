@@ -29,11 +29,15 @@ export const TYPE_DELTA_TIMEOUT_MS = 4_000;
 /** الوسيط مش تمام ⇒ مانجرّبهوش تاني قبل دقيقة */
 export const TYPE_DELTA_OFF_MS = 60_000;
 
-/** مدى النافذة عند الوسيط — نفس أرقام «الجديد بس» (`mic.sliceRaw`) */
-export interface TypeDeltaRef { sid: string; a: number; b: number; rate: number }
+/**
+ * مدى النافذة عند الوسيط — نفس أرقام «الجديد بس» (`mic.sliceRaw`). `fix`/`h` = 🎯 طبق الأصل (`lib/voiceDeltaFix.ts`): التصحيح
+ * والبصمة ⇒ كوهير بيسمع نفس بايتات الموبايل بالظبط.
+ */
+export interface TypeDeltaRef { sid: string; a: number; b: number; rate: number; fix?: Uint8Array; h?: string }
 
 export function typeDeltaUrl(base: string, r: TypeDeltaRef): string {
-  return `${base}?sid=${encodeURIComponent(r.sid)}&a=${r.a}&b=${r.b}&rate=${r.rate}`;
+  const exact = r.h ? `&c=${r.fix?.length ?? 0}&h=${r.h}` : "";
+  return `${base}?sid=${encodeURIComponent(r.sid)}&a=${r.a}&b=${r.b}&rate=${r.rate}${exact}`;
 }
 
 export type TypeDeltaOutcome = "use" | "busy" | "missing" | "down";
@@ -70,9 +74,11 @@ export async function postTypeDelta(
     if (o.signal?.aborted) return null;
     o.signal?.addEventListener("abort", onOuter);
     const f = o.fetchImpl ?? fetch;
+    const body = ref.h && ref.fix && ref.fix.length ? new Blob([ref.fix as BlobPart], { type: "application/octet-stream" }) : undefined;
     return await f(typeDeltaUrl(o.base ?? TYPE_DELTA_URL, ref), {
       method: "POST",
       headers: { Authorization: "Bearer " + token },
+      ...(body ? { body } : {}),
       signal: ac.signal,
     });
   } catch {
