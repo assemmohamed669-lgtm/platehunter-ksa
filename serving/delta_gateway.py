@@ -180,6 +180,14 @@ class Session:
 
 
 SESSIONS: dict[str, Session] = {}
+# 🔎 آخر الطلبات المرفوضة (٤٠٠) وسببها — من غير صوت ولا مفاتيح (الـquery فيه أرقام النافذة بس)
+BAD_LOG: list[dict] = []
+
+
+def note_bad(why: str, query: str, n: int, clen: int) -> None:
+    STATS["bad"] += 1
+    BAD_LOG.append({"t": time.strftime("%H:%M:%S"), "why": why, "q": query[:160], "got": n, "clen": clen})
+    del BAD_LOG[:-30]
 S_LOCK = threading.Lock()
 STATS = {"req": 0, "served": 0, "missing": 0, "bad": 0, "up_err": 0, "bytes_in": 0, "bytes_win": 0,
          # 🏷️ أسئلة النوع (`/d/type`)
@@ -325,7 +333,7 @@ class Handler(BaseHTTPRequestHandler):
         if urlparse(self.path).path == "/d/health":
             with S_LOCK:
                 n = len(SESSIONS)
-            return self._json(200, {"ok": True, "sessions": n, **STATS})
+            return self._json(200, {"ok": True, "sessions": n, **STATS, "bad_last": BAD_LOG[-12:]})
         return self._json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -340,6 +348,7 @@ class Handler(BaseHTTPRequestHandler):
         if not TOKEN or self.headers.get("X-Plate-Token", "") != TOKEN:
             return self._json(401, {"error": "bad token"})
         q = parse_qs(p.query)
+        clen = int(self.headers.get("Content-Length", 0) or 0)
         try:
             sid = q["sid"][0]
             a, b, u, rate = (int(q[k][0]) for k in ("a", "b", "u", "rate"))
@@ -351,8 +360,8 @@ class Handler(BaseHTTPRequestHandler):
             c = int(q["c"][0]) if "c" in q else 0
             if c < 0 or c > len(raw) or c > MAX_FIX_BYTES:
                 raise ValueError("fix")
-        except Exception:
-            STATS["bad"] += 1
+        except Exception as e:
+            note_bad("params:" + str(e)[:30], p.query, len(raw), clen)
             return self._json(400, {"error": "bad params"})
         fix = raw[len(raw) - c:] if c else b""
         raw = raw[: len(raw) - c] if c else raw
@@ -360,11 +369,11 @@ class Handler(BaseHTTPRequestHandler):
         if b > u:
             try:
                 arr, r2 = decode_int24(raw)
-            except Exception:
-                STATS["bad"] += 1
+            except Exception as e:
+                note_bad("audio:" + type(e).__name__ + ":" + str(e)[:40], p.query, len(raw), clen)
                 return self._json(400, {"error": "bad audio"})
             if r2 != rate or len(arr) != b - u:
-                STATS["bad"] += 1
+                note_bad(f"len:{len(arr)}!={b - u}:r{r2}", p.query, len(raw), clen)
                 return self._json(400, {"error": "length mismatch"})
             STATS["bytes_in"] += len(raw)
             sess.add(u, arr)
@@ -408,8 +417,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(fix) > MAX_FIX_BYTES:
                 raise ValueError("fix")
             h = q["h"][0] if "h" in q else None          # 🎯 طبق الأصل (الجسم = التصحيحات)
-        except Exception:
-            STATS["bad"] += 1
+        except Exception as e:
+            note_bad("tparams:" + str(e)[:30], p.query, len(fix), len(fix))
             return self._json(400, {"error": "bad params"})
         with S_LOCK:
             sess = SESSIONS.get(sid)          # مابنعملش جلسة جديدة — سؤال من غير صوت قبله = ٤٠٩
