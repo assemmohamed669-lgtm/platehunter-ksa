@@ -14,8 +14,11 @@
 import { floatToPcm16, normalizePeak } from "./wav";
 import { quantize24 } from "./voiceDelta";
 
-/** 🔒 السوبر أدمن الأول (قاعدة المالك). */
-export const VOICE_DELTA_EXACT_FOR_ALL = false;
+/**
+ * 🟢 للكل — المالك (٢٩ نوفمبر ٢٠٢٦) بعد المراجعة: «لو ملقتش فيه اي تأثير سلبي … انشر للكل». مقيس على المحرّك الحقيقي: ٣٧٤/٣٧٤
+ * نافذة طابقت البصمة، وأوطى صوت بيعدّي بوابة السكوت تصحيحه ≤ ٢.٧ك (الحد ٨ك). الرجوع: هنا `false`.
+ */
+export const VOICE_DELTA_EXACT_FOR_ALL = true;
 
 export function voiceDeltaExactFor(isSuper: boolean): boolean {
   return VOICE_DELTA_EXACT_FOR_ALL || isSuper === true;

@@ -27,10 +27,32 @@ const i32 = (b64: string) => { const u = bytes(b64); return new Int32Array(u.buf
 const i16 = (b64: string) => { const u = bytes(b64); return new Int16Array(u.buffer, u.byteOffset, u.byteLength / 2).slice(); };
 
 describe("مين", () => {
-  it("السوبر أدمن الأول", () => {
-    expect(VOICE_DELTA_EXACT_FOR_ALL).toBe(false);
+  it("للكل (المالك ٢٩ نوفمبر بعد المراجعة)", () => {
+    expect(VOICE_DELTA_EXACT_FOR_ALL).toBe(true);
     expect(voiceDeltaExactFor(true)).toBe(true);
-    expect(voiceDeltaExactFor(false)).toBe(false);
+    expect(voiceDeltaExactFor(false)).toBe(true);
+  });
+});
+
+describe("أوطى صوت بيعدّي بوابة السكوت (قمة ‎-22dB‎ ≈ ٠.٠٨) — التصحيح لسه صغير", () => {
+  it("نافذة ٥.٨ث بقمة ٠.٠٧٩٤ ⇒ exactFor مش null والتصحيح أصغر بكتير من الحد", () => {
+    // ضوضاء + نغمة (شبه صوت حقيقي) بقمة على حد بوابة السكوت بالظبط — أعلى تعلية ممكنة (~١٢×)
+    const n = Math.round(5.8 * 16000);
+    const raw = new Float32Array(n);
+    let seed = 12345;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296) * 2 - 1;
+    for (let i = 0; i < n; i++) raw[i] = 0.5 * Math.sin(i * 0.07) * Math.sin(i * 0.0011) + 0.3 * rnd();
+    let pk = 0;
+    for (const v of raw) pk = Math.max(pk, Math.abs(v));
+    for (let i = 0; i < n; i++) raw[i] = Math.fround((raw[i] * 0.0794) / pk);
+    const e = exactFor(raw);
+    expect(e).not.toBeNull();
+    expect(e!.fix.length).toBeLessThan(FIX_MAX_BYTES / 2);
+    // والتصحيح بيرجّع نفس بايتات الموبايل بالظبط
+    const gw = gatewayPcm(e!.q);
+    for (const [i, d] of decodeFix(e!.fix, gw.length)!) gw[i] += d;
+    expect(pcmCrcHex(gw)).toBe(pcmCrcHex(appPcm(raw)));
+    expect(Array.from(gw)).toEqual(Array.from(appPcm(raw)));
   });
 });
 
