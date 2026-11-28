@@ -74,6 +74,12 @@ export class MicEngine {
   private rawChunks: Float32Array[] = [];
   private storedSamples = 0;
   private droppedSamples = 0;
+  /**
+   * 🎯 (المالك ٢٩ نوفمبر — بعد #562) عدّاد قصّ **الخام** لوحده. الخام والمعالجة بيوصلوا من نقطتين منفصلين وكل واحد بيتقصّ
+   * لوحده بعد ٩٠ث؛ القصّ من الخام بعدّاد المعالجة كان بيزحزح النافذة ١٠٢٤ عيّنة (٦٤ms) لو قطعة الخام سبقت بلحظة ⇒ الوسيط
+   * رفض ١٢ نافذة «ماطابقتش» في أول جلسات حقيقية. كل قصّ من الخام (`sliceWav(…, true)`/`sliceRaw`/`sliceQuality`) بيستخدم ده.
+   */
+  private rawDroppedSamples = 0;
   private startedAt = 0;
   private running = false;
   private ownsStream = true;
@@ -99,6 +105,7 @@ export class MicEngine {
     this.rawChunks = [];
     this.storedSamples = 0;
     this.droppedSamples = 0;
+    this.rawDroppedSamples = 0;
     this.ownsStream = !existingStream;
 
     this.stream = existingStream ?? (await navigator.mediaDevices.getUserMedia({
@@ -245,7 +252,11 @@ export class MicEngine {
     const ringMax = LIVE_RING_SECONDS * this.actualSampleRate;
     let rawSamples = 0;
     for (const c of this.rawChunks) rawSamples += c.length;
-    while (rawSamples > ringMax && this.rawChunks.length > 1) rawSamples -= this.rawChunks.shift()!.length;
+    while (rawSamples > ringMax && this.rawChunks.length > 1) {
+      const n = this.rawChunks.shift()!.length;
+      rawSamples -= n;
+      this.rawDroppedSamples += n;
+    }
   }
 
   stop(): void {
@@ -289,8 +300,9 @@ export class MicEngine {
     const rate = this.actualSampleRate;
     const from = Math.max(0, fromSec - paddingSec);
     const to = toSec + paddingSec;
-    const absoluteStart = Math.floor(from * rate) - this.droppedSamples;
-    const absoluteEnd = Math.ceil(to * rate) - this.droppedSamples;
+    const dropped = raw ? this.rawDroppedSamples : this.droppedSamples;
+    const absoluteStart = Math.floor(from * rate) - dropped;
+    const absoluteEnd = Math.ceil(to * rate) - dropped;
     const audio = this.getAudio(raw);
     const start = Math.max(0, absoluteStart);
     const end = Math.min(audio.length, absoluteEnd);
@@ -306,13 +318,14 @@ export class MicEngine {
     const rate = this.actualSampleRate;
     const from = Math.max(0, fromSec - paddingSec);
     const to = toSec + paddingSec;
-    const absoluteStart = Math.floor(from * rate) - this.droppedSamples;
-    const absoluteEnd = Math.ceil(to * rate) - this.droppedSamples;
+    const dropped = this.rawDroppedSamples;
+    const absoluteStart = Math.floor(from * rate) - dropped;
+    const absoluteEnd = Math.ceil(to * rate) - dropped;
     const audio = this.getAudio(true);
     const start = Math.max(0, absoluteStart);
     const end = Math.min(audio.length, absoluteEnd);
     if (end - start < rate * 0.2) return null;
-    return { a: this.droppedSamples + start, b: this.droppedSamples + end, raw: new Float32Array(audio.subarray(start, end)), rate };
+    return { a: dropped + start, b: dropped + end, raw: new Float32Array(audio.subarray(start, end)), rate };
   }
 
   /** جودة النافذة على الصوت **الخام قبل التعلية** — لبوابة السكوت. */
@@ -320,8 +333,8 @@ export class MicEngine {
     const rate = this.actualSampleRate;
     const from = Math.max(0, fromSec - paddingSec);
     const to = toSec + paddingSec;
-    const absoluteStart = Math.floor(from * rate) - this.droppedSamples;
-    const absoluteEnd = Math.ceil(to * rate) - this.droppedSamples;
+    const absoluteStart = Math.floor(from * rate) - this.rawDroppedSamples;
+    const absoluteEnd = Math.ceil(to * rate) - this.rawDroppedSamples;
     const audio = this.getAudio(true);
     const start = Math.max(0, absoluteStart);
     const end = Math.min(audio.length, absoluteEnd);
