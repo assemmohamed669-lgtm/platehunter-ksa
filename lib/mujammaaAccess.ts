@@ -34,9 +34,10 @@ export const MJ_STREET_FOR_DELEGATES = true;
 /**
  * 📤 زرار «مشاركة التسجيل» تحت «اللوحات المستخرجة» (المالك ٢ ديسمبر ٢٠٢٦: «زر مشاركه لما المشترك يدوس عليه يشارك
  * معاه التسجيلات اللي فرغها … اللي موجود في الصفحه مش كل التسجيلات») — شيت «تسجيل <التاريخ> <الوقت>» منسّق
- * (`lib/recordingShare.ts`). 🛑 السوبر أدمن الأول (حتى في «زي المندوب»)؛ المناديب = true لما المالك يجرّب ويقول.
+ * (`lib/recordingShare.ts`). 🟢 لكل اللي بيشوفوا «التسجيل» — المالك (٢ ديسمبر): «تمام انشر للكل بقي بعد ماتشيل عامود
+ * الحاله» (كان السوبر أدمن الأول، #564). الرجوع = false.
  */
-export const MJ_SHARE_FOR_DELEGATES = false;
+export const MJ_SHARE_FOR_DELEGATES = true;
 
 export interface AccessProfile {
   is_super?: boolean | null;
