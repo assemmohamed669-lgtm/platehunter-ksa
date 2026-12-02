@@ -48,7 +48,7 @@ describe("📛 اسم الشيت: «تسجيل» + تاريخ اليوم + ال�
 });
 
 describe("📋 صفوف الشيت = اللي في الصفحة بالظبط", () => {
-  it("🔴 أعمدة جدول الصفحة: رقم اللوحة · الحالة · النوع · اسم الحي · ملاحظة · GPS · التاريخ", () => {
+  it("🔴 أعمدة جدول الصفحة: رقم اللوحة · النوع · اسم الحي · ملاحظة · GPS · التاريخ", () => {
     const { rows } = recordingShareRows([
       plate("حلب8984", {
         vehicleType: "ملاكي",
@@ -59,9 +59,8 @@ describe("📋 صفوف الشيت = اللي في الصفحة بالظبط", (
       }),
     ]);
     expect(rows).toHaveLength(1);
-    expect(Object.keys(rows[0])).toEqual(["رقم اللوحة", "الحالة", "النوع", "اسم الحي", "ملاحظة", "GPS", "التاريخ"]);
+    expect(Object.keys(rows[0])).toEqual(["رقم اللوحة", "النوع", "اسم الحي", "ملاحظة", "GPS", "التاريخ"]);
     expect(rows[0]["رقم اللوحة"]).toBe("حلب8984");
-    expect(rows[0]["الحالة"]).toBe("غير مطلوبة");
     expect(rows[0]["النوع"]).toBe("ملاكي");
     expect(rows[0]["اسم الحي"]).toBe("النسيم");
     expect(rows[0]["ملاحظة"]).toBe("قدام البيت");
@@ -69,15 +68,18 @@ describe("📋 صفوف الشيت = اللي في الصفحة بالظبط", (
     expect(rows[0]["التاريخ"]).toBe("02-12-2026 11:24");
   });
 
-  it("المطلوبة ⇒ «مطلوبة ✓» زي الشاشة", () => {
-    const { rows } = recordingShareRows([plate("حلب8984", { match: { kind: "exact", similarity: 100, row: {} } as PlateEntry["match"] })]);
-    expect(rows[0]["الحالة"]).toBe("مطلوبة ✓");
+  it("🔴 مفيش عمود «الحالة» (المالك ٢ ديسمبر: «مش عايز عامود الحاله دة بلاش منه») — حتى للمطلوبة", () => {
+    const { rows } = recordingShareRows([
+      plate("حلب8984", { match: { kind: "exact", similarity: 100, row: {} } as PlateEntry["match"] }),
+      plate("دبا5681"),
+    ]);
+    for (const r of rows) expect(Object.keys(r)).not.toContain("الحالة");
   });
 
   it("«اسم الشارع» و«اسم المسجّل» بيظهروا بس لو فيه قيمة (زي الجدول)", () => {
     expect(Object.keys(recordingShareRows([plate("حلب8984")]).rows[0])).not.toContain("اسم الشارع");
     const { rows } = recordingShareRows([plate("حلب8984", { streetName: "شارع الملك فهد", recorderName: "احمد" }), plate("دبا5681")]);
-    expect(Object.keys(rows[0])).toEqual(["رقم اللوحة", "الحالة", "النوع", "اسم الحي", "اسم الشارع", "اسم المسجّل", "ملاحظة", "GPS", "التاريخ"]);
+    expect(Object.keys(rows[0])).toEqual(["رقم اللوحة", "النوع", "اسم الحي", "اسم الشارع", "اسم المسجّل", "ملاحظة", "GPS", "التاريخ"]);
     expect(rows[0]["اسم الشارع"]).toBe("شارع الملك فهد");
     expect(rows[1]["اسم الشارع"]).toBe("");
   });
@@ -123,8 +125,8 @@ describe("🔌 التوصيل في صفحة التسجيل — السوبر أد
   const SECTION = readFileSync(join(process.cwd(), "components", "mujammaa", "MujammaaSection.tsx"), "utf8").replace(/\r\n/g, "\n");
   const REG = readFileSync(join(process.cwd(), "app", "(app)", "registration", "page.tsx"), "utf8").replace(/\r\n/g, "\n");
 
-  it("المفتاح مقفول (المناديب لما المالك يجرّب ويقول)", () => {
-    expect(MJ_SHARE_FOR_DELEGATES).toBe(false);
+  it("🟢 للكل (المالك ٢ ديسمبر: «تمام انشر للكل بقي بعد ماتشيل عامود الحاله») — الرجوع = false", () => {
+    expect(MJ_SHARE_FOR_DELEGATES).toBe(true);
     expect(REG).toMatch(/onShareSheet=\{superOk \|\| MJ_SHARE_FOR_DELEGATES \? shareMujammaa : undefined\}/);
   });
 
