@@ -65,9 +65,10 @@ import { matchesPreferred } from "@/lib/sortingCols";
 import { syncPending, restoreRecordings, registerOnlineSync } from "@/lib/sync";
 import { supabase } from "@/lib/supabaseClient";
 import { authHeader } from "@/lib/authHeader";
-import { exportRecordingsToExcel, parseExcelFile, buildSpreadsheetBlob, openExcelBlob, toSafeCacheFilename, type ExcelTable } from "@/lib/excel";
+import { exportRecordingsToExcel, parseExcelFile, buildSpreadsheetBlob, buildSortBlobBestEffort, openExcelBlob, shareExcelBlob, toSafeCacheFilename, type ExcelTable } from "@/lib/excel";
 import dynamic from "next/dynamic";
-import { MJ_FLAG_COL, MJ_PAUSE_FOR_DELEGATES, MJ_STREET_FOR_DELEGATES, canUseMujammaa, selectWithOptional } from "@/lib/mujammaaAccess";
+import { MJ_FLAG_COL, MJ_PAUSE_FOR_DELEGATES, MJ_SHARE_FOR_DELEGATES, MJ_STREET_FOR_DELEGATES, canUseMujammaa, selectWithOptional } from "@/lib/mujammaaAccess";
+import { recordingShareName, recordingShareRows, recordingShareTime } from "@/lib/recordingShare";
 import { loadAgentPreview, saveAgentPreview } from "@/lib/mujammaaPreview";
 import SharedCheckFileBox from "@/components/SharedCheckFileBox";
 import { saveMujammaaRecords } from "@/lib/mujammaaRecords";
@@ -2872,6 +2873,18 @@ export default function RegistrationPage() {
     []
   );
 
+  /**
+   * 📤 «مشاركة التسجيل» (المالك ٢ ديسمبر ٢٠٢٦) — اللوحات اللي في جدول المجمّع بس، بشيت اسمه «تسجيل <التاريخ> <الوقت>»
+   * (وقت أقدم لوحة = وقت ما سجّل). نفس تنسيق شيت الفرز: بولد + من اليمين لليسار + المتشابهة بلون واحد واضح
+   * (`lib/recordingShare.ts`). الموبايل ماقدرش يبني الملوّن ⇒ إكسيل عادي ⇒ CSV (`buildSortBlobBestEffort`).
+   */
+  const shareMujammaa = useCallback(async (entries: PlateEntry[]) => {
+    const { rows, rowColors } = recordingShareRows(entries);
+    const { blob, ext } = await buildSortBlobBestEffort(rows, "تسجيل", rowColors);
+    const name = recordingShareName(recordingShareTime(entries) ?? new Date(), ext);
+    await shareExcelBlob(blob, name, "تسجيل", { keepName: true });
+  }, []);
+
   // Push the given recordings onto شيت التسجيلات (field_check) — the same sheet
   // the التشييك «السجلات» tab shows and the sort reads from. Scoped to the
   // section's own recordings (manual button → manual, voice button → voice).
@@ -3007,6 +3020,8 @@ export default function RegistrationPage() {
             visible={mjShown}
             advanced={superOk && !asAgent}
             onExportToRecords={exportMujammaa}
+            // 📤 «مشاركة التسجيل» (٢ ديسمبر ٢٠٢٦) — السوبر أدمن الأول (حتى في «زي المندوب»)، والمناديب لما المالك يفتحه
+            onShareSheet={superOk || MJ_SHARE_FOR_DELEGATES ? shareMujammaa : undefined}
             hideCheckBox
             onCheckInfo={setMjCheckInfo}
             // ⏸️ «وقف مؤقت» — السوبر أدمن الأول (حتى في «زي المندوب»)، والمناديب لما المالك يفتحه

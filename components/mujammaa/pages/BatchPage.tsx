@@ -486,6 +486,7 @@ export default function BatchPage({
   onBusyChange,
   visible = true,
   onExportToRecords,
+  onShareSheet,
   hideCheckBox = false,
   onCheckInfo,
   canPause = false,
@@ -517,6 +518,11 @@ export default function BatchPage({
     entries: PlateEntry[],
     ctx: { sheet: BankSheet | null; clipKey: string }
   ) => Promise<{ savedEntryIds: string[]; failed: number }>;
+  /**
+   * 📤 «مشاركة التسجيل» (المالك ٢ ديسمبر ٢٠٢٦: «يشارك معاه التسجيلات اللي فرغها واتس اب … اللي موجود في الصفحه مش
+   * كل التسجيلات») — صفحة التسجيل بتبني الشيت المنسّق وتشاركه (`lib/recordingShare.ts`). بيتبعتله الجدول بس.
+   */
+  onShareSheet?: (entries: PlateEntry[]) => Promise<void>;
   /**
    * 📥 «التسجيل» بيعرض مربع ملف التشييك نفسه (رفع/تغيير/مسح — `components/SharedCheckFileBox.tsx`) ⇒
    * مربع القراية بتاع المجمّع بيستخبى (مايبقاش فيه مربعين لنفس الملف).
@@ -2704,6 +2710,26 @@ export default function BatchPage({
   }, [entries, storedClips, saveTableToClip]);
 
   /**
+   * 📤 «مشاركة التسجيل» (المالك ٢ ديسمبر ٢٠٢٦) — اللوحات اللي في الجدول بس، بشيت «تسجيل <التاريخ> <الوقت>».
+   * بناء الإكسيل تقيل شوية ⇒ «بيجهّز…» بيترسم الأول، والدوسة التانية وهو شغّال مابتعملش حاجة.
+   */
+  const [sharing, setSharing] = useState(false);
+  const shareSheet = async () => {
+    if (!onShareSheet || sharing || entries.length === 0) return;
+    setSharing(true);
+    await new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+    try {
+      await onShareSheet(entries);
+    } catch (err) {
+      const msg = (err as Error)?.message || "تعذّرت المشاركة";
+      errorLog.add("التصدير", `المشاركة: ${msg}`);
+      window.alert(msg);
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  /**
    * 📋 «تصدير للسجلات» ⇒ «داتا التسجيلات». اللي اتحفظ فعلاً بس بيتشال من الجدول (الفاشل بيفضل
    * قدامه يجرّب تاني)، والمقطع بيتعلّم «اتصدّر». اللوحة اللي مالهاش موقع بيتسأل عليها الأول —
    * مابنخترعش موقع، ومابنسيبهاش محبوسة (المجمّع مش هيجيبلها موقع بعدين).
@@ -3213,6 +3239,13 @@ export default function BatchPage({
                 <button className="btn-primary btn-sm" onClick={() => void exportToRecords()} disabled={exporting || canStopTranscription(clips)}>
                   {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ClipboardCheck className="h-3.5 w-3.5" />}
                   {exporting ? "بيصدّر…" : "تصدير للسجلات"}
+                </button>
+              )}
+              {/* 📤 «مشاركة التسجيل» — شيت اللوحات اللي في الجدول (السوبر أدمن الأول: `MJ_SHARE_FOR_DELEGATES`) */}
+              {onShareSheet && (
+                <button className="btn-primary btn-sm" onClick={() => void shareSheet()} disabled={sharing || exporting || canStopTranscription(clips)}>
+                  {sharing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Share2 className="h-3.5 w-3.5" />}
+                  {sharing ? "بيجهّز…" : "مشاركة التسجيل"}
                 </button>
               )}
               {/*

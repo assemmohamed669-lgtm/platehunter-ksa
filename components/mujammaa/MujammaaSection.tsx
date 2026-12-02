@@ -45,6 +45,7 @@ export default function MujammaaSection({
   visible = true,
   advanced = true,
   onExportToRecords,
+  onShareSheet,
   hideCheckBox = false,
   onCheckInfo,
   canPause = false,
@@ -61,6 +62,8 @@ export default function MujammaaSection({
   advanced?: boolean;
   /** 📋 «تصدير للسجلات» ⇒ «داتا التسجيلات» (من صفحة التسجيل — الحفظ برّه المجمّع) */
   onExportToRecords?: ComponentProps<typeof BatchPage>["onExportToRecords"];
+  /** 📤 «مشاركة التسجيل» — شيت اللوحات اللي في الجدول (٢ ديسمبر ٢٠٢٦، السوبر أدمن الأول `MJ_SHARE_FOR_DELEGATES`) */
+  onShareSheet?: ComponentProps<typeof BatchPage>["onShareSheet"];
   /** 📥 «التسجيل» بيعرض مربع ملف التشييك (رفع/تغيير/مسح) ⇒ مربع القراية بتاع المجمّع يستخبى */
   hideCheckBox?: boolean;
   onCheckInfo?: ComponentProps<typeof BatchPage>["onCheckInfo"];
@@ -219,6 +222,7 @@ export default function MujammaaSection({
         onBusyChange={onBusyChange}
         visible={visible}
         onExportToRecords={onExportToRecords}
+        onShareSheet={onShareSheet}
         hideCheckBox={hideCheckBox}
         onCheckInfo={onCheckInfo}
         canPause={canPause}

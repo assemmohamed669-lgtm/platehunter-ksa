@@ -31,6 +31,13 @@ export const MJ_PAUSE_FOR_DELEGATES = true;
  */
 export const MJ_STREET_FOR_DELEGATES = true;
 
+/**
+ * 📤 زرار «مشاركة التسجيل» تحت «اللوحات المستخرجة» (المالك ٢ ديسمبر ٢٠٢٦: «زر مشاركه لما المشترك يدوس عليه يشارك
+ * معاه التسجيلات اللي فرغها … اللي موجود في الصفحه مش كل التسجيلات») — شيت «تسجيل <التاريخ> <الوقت>» منسّق
+ * (`lib/recordingShare.ts`). 🛑 السوبر أدمن الأول (حتى في «زي المندوب»)؛ المناديب = true لما المالك يجرّب ويقول.
+ */
+export const MJ_SHARE_FOR_DELEGATES = false;
+
 export interface AccessProfile {
   is_super?: boolean | null;
   voicex_enabled?: boolean | null;
