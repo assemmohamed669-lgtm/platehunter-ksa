@@ -146,6 +146,7 @@ import { getDevicePlatform } from "@/lib/devicePlatform";
 import { BUILD_ID } from "@/lib/appVersion";
 // 🩺 الصندوق الأسود (مندوب واحد في القايمة — `lib/deviceDiag.ts`): مابيعملش حاجة لأي حد تاني
 import { diagEnabledFor, diagNote, diagActive } from "@/lib/deviceDiag";
+import { micLevelDiagFor, type MicStats } from "@/lib/micLevelDiag";
 import { micDiag } from "@/lib/micDiag";
 import { gpsPlateDiag, gpsWatchDiag, type PrevStamp } from "@/lib/gpsDiag";
 import { createCoalescedSaver } from "@/lib/coalescedSave";
@@ -1554,6 +1555,8 @@ export default function RegistrationV2Page() {
         delta: voiceDeltaFor(isSuperRef.current),
         deltaEmpty: voiceDeltaEmptyFor(isSuperRef.current),
         exact: voiceDeltaExactFor(isSuperRef.current),
+        // 🎙️ مستوى صوت المايك كل ١٠ث في الصندوق (`lib/micLevelDiag.ts`) — عادل عطية بس («مستني ومياخدش لوحات» ١/١٢)
+        ...(micLevelDiagFor(telAgentId) ? { onMicStats: (s: MicStats) => { try { diagNote("rv2-level", { ...s }); } catch { /* ignore */ } } } : {}),
         // 🚚 الأسطول المتسلسل مايتلمّش في لوحة واحدة — «الجديد» بس
         fleetSplit: true,
         fleetSequence: true,
