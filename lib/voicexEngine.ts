@@ -25,6 +25,7 @@ import { MicEngine } from "./micEngine";
 import { MicLossDetector, stopsRecording, type MicLossReason } from "./micLoss";
 import { Vad } from "./vad";
 import { audioPregate } from "./audioPregate";
+import { MIC_LEVEL_EVERY_MS, MicLevelMeter, type MicStats } from "./micLevelDiag";
 import { planVoicexAdmission } from "./voicexAdmission";
 import { planConfirmWindow, type SecWindow } from "./wantedConfirmNow";
 
@@ -385,6 +386,11 @@ export interface VoicexEngineOpts {
    */
   audioClock?: boolean;
   onSkip?: (reason: string) => void;
+  /**
+   * 🎙️ (`lib/micLevelDiag.ts` — عادل عطية بس) مستوى صوت المايك كل ١٠ث للصندوق. **قياس بس**: مش مبعوت ⇒ مافيش ولا مستمع زيادة
+   * على الميك ولا مؤقّت.
+   */
+  onMicStats?: (s: MicStats) => void;
   /**
    * نافذة فايتة اتبعتت **تاني** بعد ما الشبكة رجعت (`fixes` بس). للعدّ في
    * التقرير — عشان المالك يشوف الاسترجاع بيحصل فعلاً.
@@ -889,10 +895,16 @@ export async function startVoicexEngine(opts: VoicexEngineOpts): Promise<VoicexE
     try { opts.onMicLost?.(r); } catch { /* ignore */ }
   };
 
+  // 🎙️ مقياس مستوى الصوت (`lib/micLevelDiag.ts`) — بس لو الصفحة طلبته (عادل عطية)، غير كده ولا سطر بيتغيّر
+  const meter = typeof opts.onMicStats === "function" ? new MicLevelMeter() : null;
+  let gatedSinceStats = 0;
+  let statsTimer: ReturnType<typeof setInterval> | null = null;
+
   // الـVad بيتغذّى من onChunk (الصوت **المعالَج**) — زي المعمل بالظبط.
   const mic = new MicEngine({
     mode: "live",
-    onChunk: (pcm, startSec) => { try { vad?.push(pcm, startSec); } catch { /* ignore */ } },
+    onChunk: (pcm, startSec) => { try { vad?.push(pcm, startSec); } catch { /* ignore */ } if (meter) { try { meter.addProc(pcm); } catch { /* ignore */ } } },
+    ...(meter ? { onRawChunk: (pcm: Float32Array) => { try { meter.addRaw(pcm); } catch { /* ignore */ } } } : {}),
     onLevel: (level) => { opts.onLevel?.(level); },
     ...(lossOn ? {
       // 🔴 **السكوت الرقمي مش متوصّل عن قصد** (بلاغ ٢٥ سبتمبر): كاتم ضوضاء
@@ -931,6 +943,19 @@ export async function startVoicexEngine(opts: VoicexEngineOpts): Promise<VoicexE
   // و«الشبكة/السيرفر». بيتنده مرة واحدة، ومحميّ عشان كولباك بيرمي مايوقفش
   // فتح الميك (نفس عقد باقي الكولباكس في الملف ده).
   try { opts.onReady?.({ sampleRate: mic.sampleRate }); } catch { /* ignore */ }
+  // 🎙️ سطر كل ١٠ث (عادل بس): مستوى الخام والمعالج + الكاشف سامع؟ + كام نافذة اترفضت سكوت
+  if (meter) {
+    try { meter.setRate(mic.sampleRate); } catch { /* ignore */ }
+    statsTimer = setInterval(() => {
+      if (stopped) return;
+      try {
+        const s = meter.snapshot();
+        const gated = gatedSinceStats;
+        gatedSinceStats = 0;
+        opts.onMicStats?.({ ...s, speaking, gated });
+      } catch { /* القياس عمره ما يوقّع التسجيل */ }
+    }, MIC_LEVEL_EVERY_MS);
+  }
   if (lossOn) loss = new MicLossDetector(mic.sampleRate, MIC_GRACE ? { interruptGraceMs: MIC_GRACE, mutedGraceMs: MIC_GRACE } : undefined);
 
   // الـVad **بعد** الميك عشان يعرف معدل العيّنات الحقيقي — قيم «المقاطع» من المعمل.
@@ -1204,7 +1229,7 @@ export async function startVoicexEngine(opts: VoicexEngineOpts): Promise<VoicexE
     if (toSec - fromSec < 0.6) { opts.onSkip?.("too_short"); return null; }
     // 🔇 بوابة السكوت على الصوت الخام قبل التعلية (زي المعمل).
     const q = mic.sliceQuality(fromSec, toSec, 0.2);
-    if (q && !audioPregate(q).accept) { opts.onSkip?.("silence_gate"); return null; }
+    if (q && !audioPregate(q).accept) { if (meter) gatedSinceStats += 1; opts.onSkip?.("silence_gate"); return null; }
     const wav = mic.sliceWav(fromSec, toSec, 0.2, true);   // خام معلّى
     if (!wav) { opts.onSkip?.("slice_failed"); return null; }
     // مقطع فاضي بيعدّي الحارس فوق (Blob بترويسة بس) وبيترفض بعدين من غير سبب.
@@ -1534,6 +1559,7 @@ export async function startVoicexEngine(opts: VoicexEngineOpts): Promise<VoicexE
       stopped = true;
       clearInterval(segTimer);
       clearInterval(drainTimer);
+      if (statsTimer) clearInterval(statsTimer);
       opts.onSpeech?.(false);
       opts.onLevel?.(0);
       /**
