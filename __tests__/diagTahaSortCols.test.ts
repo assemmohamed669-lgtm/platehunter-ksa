@@ -142,3 +142,29 @@ describe("🔌 التوصيل في صفحة الفرز", () => {
     expect(P.slice(Math.max(0, i - 300), i)).toMatch(/try \{/);
   });
 });
+
+describe("📋 «لصق نصي» — المالك ٧ ديسمبر: «المشكله في لصق نصي عند طه خورشيد»", () => {
+  const P = read("app/(app)/sorting/page.tsx");
+
+  it("🔴 سطر `paste-cols` بعد كل فرز لصق: المربعات + الأعمدة الظاهرة + الموقع ظاهر ولا مستخبي + عدد السجلات", () => {
+    const i = P.indexOf('diagNote("paste-cols"');
+    expect(i).toBeGreaterThan(0);
+    const before = P.slice(Math.max(0, i - 700), i);
+    expect(before).toMatch(/if \(diagActive\(\)\)/);
+    expect(before).toMatch(/try \{/);
+    expect(before).toMatch(/pasteColumnsOf\(matches\.map\(\(m\) => m\.row\)\)/);
+    const body = P.slice(i, i + 700);
+    expect(body).toMatch(/sortColsSnapshot\(\{ boxes: sortColsBoxes\(\)/);
+    expect(body).toMatch(/gpsResultStats\(/);
+    expect(body).toMatch(/records: recordRows\.length/);
+    expect(body).toMatch(/plates: tokens\.length/);
+  });
+
+  it("السطر بعد ما النتيجة اتحطت (`setPasteResults(matches)`)", () => {
+    expect(P.indexOf('diagNote("paste-cols"')).toBeGreaterThan(P.indexOf("setPasteResults(matches);"));
+  });
+
+  it("للصندوق الكامل بس — الخفيف مابيكتبوش", () => {
+    expect(lightKeepsNote("paste-cols")).toBe(false);
+  });
+});

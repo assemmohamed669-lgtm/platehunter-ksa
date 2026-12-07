@@ -3558,6 +3558,24 @@ export default function SortingPage() {
     setPasteRecordResults(recordRows);
     setPasteRan(true);
     persistPasteResults(matches, recordRows, pasteText, new Date().toISOString());
+    // 🩺 `paste-cols` للصندوق الكامل بس — المالك ٧ ديسمبر ٢٠٢٦: «المشكله في لصق نصي عند طه خورشيد … بيطلع نتيجه الفرز بس
+    //    بدون ما يظهر موقع اللوحات». نفس أعمدة النافذة (`pasteShownCols`) محسوبة من نفس الصفوف.
+    if (diagActive()) {
+      try {
+        const cols = pasteColumnsOf(matches.map((m) => m.row));
+        const shown = cols.filter((c) => matches.some((m) => String(m.row[c] ?? "").trim() !== ""));
+        diagNote("paste-cols", {
+          ...sortColsSnapshot({ boxes: sortColsBoxes(), cols: [], shown, orderMode }),
+          ...gpsResultStats(
+            matches.map((m) => ({ status: m.status, dataRow: m.row })),
+            shown.map((c) => ({ source: "data", col: c })),
+            (row, c) => String(row?.[c.col] ?? ""),
+          ),
+          records: recordRows.length,
+          plates: tokens.length,
+        });
+      } catch { /* التشخيص عمره ما يوقّع الفرز */ }
+    }
   }
 
   // ── WhatsApp ──
