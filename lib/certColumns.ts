@@ -29,29 +29,47 @@ export interface CertColPrefs {
 }
 export const DEFAULT_CERT_COL_PREFS: CertColPrefs = { hidden: [], extras: [] };
 
-const DEFAULTS: ReadonlySet<string> = new Set(CERT_DEFAULT_COLS);
-const EXTRAS: ReadonlySet<string> = new Set(CERT_EXTRA_COLS);
+/**
+ * 📍 «الحي» عمود **أساسي** جنب «العنوان» على طول (المالك ٧ ديسمبر ٢٠٢٦ عن عادل عطية: «مش بيظهر معاه العنوان» —
+ * «العنوان» بيتقري من «الشارع» بس، و«الحي» كان زيادة مستخبي). السوبر أدمن + اللي في القايمة الأول
+ * (`lib/certDistrictDefault.ts`). من غير الخيار ⇒ زي الأول بالظبط.
+ */
+export interface CertColOpts { districtDefault?: boolean }
+const DISTRICT = "الحي";
 
-/** الأعمدة المعروضة بالترتيب (من غير رقم اللوحة). */
-export function certDisplayCols(p: CertColPrefs): string[] {
-  const hidden = new Set(p.hidden);
-  const seen = new Set<string>();
-  const extras = p.extras.filter((c) => EXTRAS.has(c) && !seen.has(c) && (seen.add(c), true));
-  return [...CERT_DEFAULT_COLS.filter((c) => !hidden.has(c)), ...extras];
+/** الأعمدة الأساسية بالترتيب الثابت — مع الخيار «الحي» بعد «العنوان» على طول. */
+export function certDefaultCols(districtDefault = false): string[] {
+  if (!districtDefault) return [...CERT_DEFAULT_COLS];
+  const out: string[] = [];
+  for (const c of CERT_DEFAULT_COLS) { out.push(c); if (c === "العنوان") out.push(DISTRICT); }
+  return out;
+}
+/** الأعمدة الزيادة — مع الخيار من غير «الحي» (بقى أساسي). */
+export function certExtraCols(districtDefault = false): string[] {
+  return CERT_EXTRA_COLS.filter((c) => !(districtDefault && c === DISTRICT));
 }
 
-export function isCertColOn(p: CertColPrefs, label: string): boolean {
-  return DEFAULTS.has(label) ? !p.hidden.includes(label) : p.extras.includes(label);
+/** الأعمدة المعروضة بالترتيب (من غير رقم اللوحة). */
+export function certDisplayCols(p: CertColPrefs, o: CertColOpts = {}): string[] {
+  const hidden = new Set(p.hidden);
+  const extrasOk = new Set(certExtraCols(o.districtDefault));
+  const seen = new Set<string>();
+  const extras = p.extras.filter((c) => extrasOk.has(c) && !seen.has(c) && (seen.add(c), true));
+  return [...certDefaultCols(o.districtDefault).filter((c) => !hidden.has(c)), ...extras];
+}
+
+export function isCertColOn(p: CertColPrefs, label: string, o: CertColOpts = {}): boolean {
+  return certDefaultCols(o.districtDefault).includes(label) ? !p.hidden.includes(label) : p.extras.includes(label);
 }
 
 /** دوسة على عمود: الأساسي بيستخبى/يرجع مكانه، والإضافي بيتضاف في الآخر/يتشال. */
-export function toggleCertCol(p: CertColPrefs, label: string): CertColPrefs {
-  if (DEFAULTS.has(label)) {
+export function toggleCertCol(p: CertColPrefs, label: string, o: CertColOpts = {}): CertColPrefs {
+  if (certDefaultCols(o.districtDefault).includes(label)) {
     return p.hidden.includes(label)
       ? { ...p, hidden: p.hidden.filter((c) => c !== label) }
       : { ...p, hidden: [...p.hidden, label] };
   }
-  if (EXTRAS.has(label)) {
+  if (certExtraCols(o.districtDefault).includes(label)) {
     return p.extras.includes(label)
       ? { ...p, extras: p.extras.filter((c) => c !== label) }
       : { ...p, extras: [...p.extras, label] };

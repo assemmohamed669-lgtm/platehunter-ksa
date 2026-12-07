@@ -24,13 +24,14 @@ import { CERT_DAYS_BACK, CERT_SHARE_BOLD_FOR_ALL, certDayLabel, certDayDate, cer
 import { runDailyCertSort, type CertDataSource } from "@/lib/dailyCertSort";
 import { collectCertDataSources, type CertSourceDeps } from "@/lib/dailyCertSources";
 import {
-  CERT_DEFAULT_COLS, CERT_EXTRA_COLS, CERT_ACTION_COLS, DEFAULT_CERT_COL_PREFS, certDisplayCols, toggleCertCol,
+  CERT_ACTION_COLS, DEFAULT_CERT_COL_PREFS, certDisplayCols, certDefaultCols, certExtraCols, toggleCertCol,
   isCertColOn, loadCertColPrefs, saveCertColPrefs, certExportRow, certCombinedExportRows, type CertColPrefs,
 } from "@/lib/certColumns";
 import { getUploadedFile, getAllFieldCheckEntries, saveUploadedFile, type FieldCheckEntry } from "@/lib/idb";
 import { getDataMeta, getSampleRows, iterateRows } from "@/lib/dataStore";
 import { collapseDuplicateChecks } from "@/lib/fieldCheck";
 import { diagActive, diagNote } from "@/lib/deviceDiag";
+import { useCertDistrictDefault, certAddrStats } from "@/lib/certDistrictDefault";
 import { getChassisRecords } from "@/lib/chassisRecords";
 import { loadAllCheckSources, combinedCheckPlates } from "@/lib/checkSheets";
 import { detectChassisColumn, normalizeChassis } from "@/lib/chassis";
@@ -191,7 +192,10 @@ export default function DailyCertSort({ variant, isSuper = false }: { variant: V
   const [pickerOpen, setPickerOpen] = useState(false);
   const [neighborView, setNeighborView] = useState<NeighborsView | null>(null);
   const [locating, setLocating] = useState(false);
-  const cols = certDisplayCols(prefs);
+  // 📍 «الحي» أساسي جنب «العنوان» (المالك ٧ ديسمبر ٢٠٢٦ — عادل عطية: «مش بيظهر معاه العنوان») — السوبر أدمن + عادل الأول
+  const districtDefault = useCertDistrictDefault();
+  const colOpts = { districtDefault };
+  const cols = certDisplayCols(prefs, colOpts);
   // ↔️ الجدول مايرجعش لأول الصف وصباع المندوب عليه (العبيدي ٦ نوفمبر ٢٠٢٦) — العبيدي + السوبر أدمن الأول
   const scrollFix = useTableScrollFix();
   const scrollFixRef = useRef(scrollFix);
@@ -294,7 +298,7 @@ export default function DailyCertSort({ variant, isSuper = false }: { variant: V
         certs, sources, fieldEntries, chassisRecords: getChassisRecords(), checkPlates, checkVins, fmtDate: fmtCheckDate,
         iterate: (slot, onBatch) => iterateRows((rows, base) => onBatch(rows, base), { slot }),
       });
-      dn("done", { ms: Date.now() - t0, dataResults: out.dataRows.length, recordResults: out.recordRows.length });
+      dn("done", { ms: Date.now() - t0, dataResults: out.dataRows.length, recordResults: out.recordRows.length, ...certAddrStats(out, sources, cols, prefs) });
       // ✋ التحديث التلقائي مايرسمش الجدول وصباع المندوب عليه — بيستنى يشيله ويقف شوية (الدوسة على «فرز» لأ)
       if (silent && scrollFixRef.current) await waitTableIdle(CERT_TOUCH_WAIT_MAX_MS);
       const prev = resultsRef.current[d.day];
@@ -457,7 +461,7 @@ export default function DailyCertSort({ variant, isSuper = false }: { variant: V
   }
 
   const chip = (lbl: string, on: boolean, num?: number) => (
-    <button key={lbl} onClick={() => setPrefs(toggleCertCol(prefs, lbl))}
+    <button key={lbl} onClick={() => setPrefs(toggleCertCol(prefs, lbl, colOpts))}
       className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs transition ${on ? "bg-primary text-night font-bold" : "border border-border text-muted"}`}>
       {on && num != null && <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/25 text-[10px] font-black">{num}</span>}
       {lbl}
@@ -547,10 +551,10 @@ export default function DailyCertSort({ variant, isSuper = false }: { variant: V
             {pickerOpen && (
               <div className="space-y-2.5 border-t border-border px-3 pb-3 pt-2">
                 <p className="text-[11px] text-muted">📌 رقم اللوحة ثابت في الأول. دوس على أي عمود تخفيه، ودوس تاني يرجع مكانه.</p>
-                <div className="flex flex-wrap gap-2">{CERT_DEFAULT_COLS.map((lbl) => chip(lbl, isCertColOn(prefs, lbl)))}</div>
+                <div className="flex flex-wrap gap-2">{certDefaultCols(districtDefault).map((lbl) => chip(lbl, isCertColOn(prefs, lbl, colOpts)))}</div>
                 <p className="text-[11px] text-muted">أعمدة زيادة — بتظهر في الآخر بالترتيب اللي بتدوس بيه:</p>
                 <div className="flex flex-wrap gap-2">
-                  {CERT_EXTRA_COLS.map((lbl) => { const i = prefs.extras.indexOf(lbl); return chip(lbl, i >= 0, i + 1); })}
+                  {certExtraCols(districtDefault).map((lbl) => { const i = prefs.extras.indexOf(lbl); return chip(lbl, i >= 0, i + 1); })}
                 </div>
                 <button onClick={() => setPrefs(DEFAULT_CERT_COL_PREFS)} className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold text-muted transition hover:text-ink">
                   رجّع الأعمدة الأساسية
