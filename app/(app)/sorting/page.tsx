@@ -32,6 +32,7 @@ import { AREA_COLUMN } from "@/lib/fieldCheckView";
 import { recordAreaRow, withRecordAreaColumn, addColumnOnce, RECORD_AREA_RESULT_LABEL } from "@/lib/recordArea";
 import { awaitRecords } from "@/lib/recordsReady";
 import { diagActive, diagNote } from "@/lib/deviceDiag";
+import { gpsResultStats, sortColsSnapshot, type DiagBox } from "@/lib/sortColsDiag";
 import { GROUP_MATCH_MIN_MS, GROUP_RECORDS_WAIT_MS, pagesUpTo, waitUpTo } from "@/lib/groupRecordsWait";
 import { getRecordsSheet, getRecordsSummary, fmtCheckDate } from "@/lib/recordsSheet";
 import { onFieldChecksChanged } from "@/lib/idb";
@@ -1939,6 +1940,38 @@ export default function SortingPage() {
     if (diagActive()) diagNote("sort-open", sortSizes());
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated, recordsLoaded, boxesLoaded]);
+
+  /**
+   * 🩺 `sort-cols` — المربعات بأعمدتها (من غير لوحات ولا أسامي ملفات) للصندوق الكامل بس (`lib/sortColsDiag.ts`).
+   * المالك ٧ ديسمبر ٢٠٢٦ (طه خورشد): «الفرز علي الداتا … مواقع ال جي بي اس مش بتظهر» ⇒ «مراقبه كامله وصندوق اسود».
+   */
+  function sortColsBoxes(): DiagBox[] {
+    const rowsOf = (t: ExcelTable | null | undefined, streamed?: boolean, meta?: DataMeta | null) =>
+      streamed && meta ? meta.rowCount : (t?.rows.length ?? 0);
+    const boxes: DiagBox[] = [
+      { box: "data", rows: rowsOf(dataTable, dataStreamed, dataStreamMeta), headers: dataTable?.headers ?? dataStreamMeta?.headers ?? [] },
+      { box: "member", rows: rowsOf(memberTable, memberStreamed, memberStreamMeta), headers: memberTable?.headers ?? memberStreamMeta?.headers ?? [] },
+      { box: "team", rows: rowsOf(teamTable, teamStreamed, teamStreamMeta), headers: teamTable?.headers ?? teamStreamMeta?.headers ?? [] },
+    ];
+    groupFiles.forEach((g, i) => boxes.push({ box: `group-${i + 1}`, rows: rowsOf(g.state.table, g.state.streamed, g.state.streamMeta), headers: g.state.table.headers }));
+    extraData.forEach((ed, i) => boxes.push({ box: `extra-${i + 1}`, rows: rowsOf(ed.table, ed.streamed, ed.streamMeta), headers: ed.table?.headers ?? [] }));
+    boxes.push({ box: "referral", rows: referralTable?.rows.length ?? 0, headers: referralTable?.headers ?? [] });
+    extraReferrals.forEach((er, i) => boxes.push({ box: `ref-${i + 1}`, rows: er.table?.rows.length ?? 0, headers: er.table?.headers ?? [] }));
+    if (recordsLinked) boxes.push({ box: "records", rows: tashyeekTable?.rows.length ?? 0, headers: tashyeekTable?.headers ?? [] });
+    return boxes;
+  }
+  const sortColsNotedRef = useRef<MatchResult[] | null>(null);
+  useEffect(() => {
+    if (!results || !diagActive() || sortColsNotedRef.current === results) return;
+    sortColsNotedRef.current = results;
+    try {
+      diagNote("sort-cols", {
+        ...sortColsSnapshot({ boxes: sortColsBoxes(), cols: allResultColsRaw, shown: allResultCols.map((c) => c.label), orderMode }),
+        ...gpsResultStats(results, allResultCols, cellValue),
+      });
+    } catch { /* التشخيص عمره ما يوقّع الفرز */ }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [results]);
 
   // ── Persist ──
   const persistAndSet = useCallback(async (slot: "data" | "referral", table: ExcelTable, file: File) => {
