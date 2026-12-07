@@ -20,6 +20,7 @@ import { referralBlocks, type ReferralBlock } from "@/lib/sideBySideTables";
 import { groupResultsBySource } from "@/lib/resultWindows";
 import { buildExportRows, buildDisplayRows } from "@/lib/exportColumns";
 import { useNearestShareOn } from "@/lib/nearestShare";
+import { usePasteAnyData, pasteSortReady } from "@/lib/pasteAnyData";
 import { combinedDupColorMap, recordRowKey } from "@/lib/dupColors";
 import DataEditLink from "@/components/DataEditLink";
 import { logAgentEvent, isMapsHref } from "@/lib/agentEvents";
@@ -457,6 +458,8 @@ export default function SortingPage() {
   const [userLoc, setUserLoc] = useState<{ lat: number; lng: number } | null>(null);
   // 📍 المشاركة بنفس ترتيب «الأقرب» اللي على الشاشة (المالك ٦ نوفمبر ٢٠٢٦ — `lib/nearestShare.ts`)
   const nearestShare = useNearestShareOn();
+  // 📋 «لصق نصي» على «داتا من المسئول»/أي داتا من غير المربع الأساسي (المالك ٧ ديسمبر ٢٠٢٦ — `lib/pasteAnyData.ts`)
+  const pasteAnyData = usePasteAnyData();
   const [locating, setLocating] = useState(false);
   const [newPlatesCount, setNewPlatesCount] = useState(0);
   // 🆕 من كام لوحة في المحفظة وكام منها موجودة في التشييك (آخر «فرز جديد»).
@@ -1918,6 +1921,13 @@ export default function SortingPage() {
   // ✅ وكمان السجلات والمربعات الإضافية قارية (من الجهاز — في لحظة) ⇒ الفرز على **كل** الداتا و**كل** السجلات
   const allLoaded = recordsLoaded && boxesLoaded;
   const canSort = canSortFiles && allLoaded;
+  // 📋 زرار «فرز» في اللصق النصي: المربع الأساسي زي الأول، أو (للي واخدين الإصلاح) أي داتا تانية — «داتا من المسئول» /
+  //    ملفات المسئول / داتا المجموعة / مربع إضافي. المالك ٧ ديسمبر ٢٠٢٦: «كلمه فرز مش مفعله عنده» ⇒ «فعل الزرار».
+  const pasteCanRun = pasteSortReady({
+    hasMain: !!dataTable && !!effectiveDataPlateCol,
+    hasOther: memberDataReady || teamDataReady || groupFilesReady || extraData.some((ed) => !!ed.table),
+    anyData: pasteAnyData,
+  });
 
   /**
    * 🩺 الأحجام بس (مفيش لوحات ولا أسامي ملفات) — للي عليهم الصندوق الكامل (`DIAG_AGENT_IDS`): الفرز وقع/هنّج في أنهي
@@ -3422,9 +3432,12 @@ export default function SortingPage() {
 
   // ── Paste sort ──
   async function runPasteSort() {
-    if (!dataTable || !effectiveDataPlateCol || !pasteText.trim()) return;
+    if (!pasteCanRun || !pasteText.trim()) return;
     playSortBeep();   // تأكيد صوتي إن الفرز بدأ
     const tokens = tokenizePastedPlates(pasteText);
+    // الأساسي الكبير بس لو فيه ملف في المربع الأساسي فعلاً — من غيره (اللصق على «داتا من المسئول» بس) مانلفّش على
+    // سلوت «data» ومانشيلش أول مصدر من `collectDataSources` (كان هيبقى داتا المسئول نفسها).
+    const mainStreamed = dataStreamed && !!dataStreamMeta && !!dataTable && !!effectiveDataPlateCol;
     // نطابق على كل ملفات الداتا (الأساسي + الإضافية) — كل واحد بعمود لوحته، مع
     // إزاحة dataIdx عشان الترتيب يفضل ملف ورا ملف.
     const matches: TokenMatch[] = [];
@@ -3436,7 +3449,7 @@ export default function SortingPage() {
     try {
       // الداتا الكبيرة (streamed): لفّ على الدفعات من القرص وطابق كل دفعة — بدل
       // ما نطابق على عيّنة العرض بس (كانت بتخلّي اللصق مايطلّعش نتايج).
-      if (dataStreamed && dataStreamMeta) {
+      if (mainStreamed && dataStreamMeta) {
         // بنسيب الشاشة تتنفّس **بالوقت** مش بعد كل دفعة. الدفعة ٥٠٠٠ صف بتخلص
         // في أجزاء من الملّي، وكل setTimeout(0) بيكلّف ٤ ملّي على الأقل في
         // متصفّح الموبايل — يعني ٩٧ دفعة كانت بتضيّع وقت من غير أي فايدة.
@@ -3457,10 +3470,10 @@ export default function SortingPage() {
       }
       // ملفات الداتا في الذاكرة: الأساسي (لو مش streamed) + الإضافية.
       // السجلات ليها ويندو لوحدها تحت — فمابتدخلش لفّة الداتا هنا.
-      const allMem = dataStreamed ? collectDataSources(rec).slice(1) : collectDataSources(rec);
+      const allMem = mainStreamed ? collectDataSources(rec).slice(1) : collectDataSources(rec);
       const memSources = allMem.filter((x) => !x.isRecords);
       // 📑 ترتيب ورقات كل ملف داتا زي ما المندوب رتّبها في المنتقي (الأول فوق).
-      if (dataStreamed && selectedDataSheetFilter && selectedDataSheetFilter.size > 1) {
+      if (mainStreamed && selectedDataSheetFilter && selectedDataSheetFilter.size > 1) {
         pasteSheetOrder.set(0, [...selectedDataSheetFilter]);
       }
       for (const [si, src] of memSources.entries()) {
@@ -4928,12 +4941,12 @@ export default function SortingPage() {
           </div>
         )}
 
-        <button onClick={() => { if (!pasteBusy) void runPasteSort(); }} disabled={!pasteText.trim() || !dataTable || pasteBusy}
+        <button onClick={() => { if (!pasteBusy) void runPasteSort(); }} disabled={!pasteText.trim() || !pasteCanRun || pasteBusy}
           className="flex items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-bold text-night disabled:opacity-50">
           <ListFilter size={16} /> {pasteBusy ? "جاري الفرز..." : "فرز"}
         </button>
 
-        {!dataTable && <p className="text-xs text-alert">رفع «ملف الداتا» بالأعلى مطلوب أولاً.</p>}
+        {!pasteCanRun && <p className="text-xs text-alert">رفع «ملف الداتا» بالأعلى مطلوب أولاً.</p>}
         {pasteGroupMissed && pasteRan && !pasteBusy && (
           <p className="rounded-xl border border-alert/40 bg-alert/10 px-3 py-2 text-center text-[12px] font-bold text-alert">
             ⚠️ النت ضعيف — النتيجة طلعت من غير سجلات المجموعة. لما النت يرجع دوس «فرز» تاني.
