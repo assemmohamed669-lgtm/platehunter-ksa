@@ -11,7 +11,7 @@
  *  · المقطع اللي خلص بيعرض لوحاته وموقع كل لوحة (أو «من غير موقع دقيق»).
  */
 import { useState } from "react";
-import { ChevronDown, ChevronUp, MapPin, Play, Square, Trash2, Wand2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, MapPin, Play, Share2, Square, Trash2, Wand2 } from "lucide-react";
 import {
   MEM_ONLY_WARNING,
   canPlay,
@@ -40,6 +40,10 @@ export interface ClipListProps {
   playing: { id: string; url: string } | null;
   onTranscribe: (id: string) => void;
   onPlay: (id: string) => void;
+  /** 🎧 «مشاركة» صوت المقطع على واتساب (١١ ديسمبر ٢٠٢٦) — من غيره الزرار مابيظهرش */
+  onShare?: (id: string) => void;
+  /** المقطع اللي بيتجهّز للمشاركة دلوقتي */
+  sharingId?: string | null;
   onShow: (id: string) => void;
   onDelete: (id: string) => void;
   /** 📋 «اتصدّر للسجلات» / «لسه ماتصدّرتش» تحت كل مقطع خلص (لما التصدير للسجلات شغّال) */
@@ -70,6 +74,8 @@ export default function ClipList({
   playing,
   onTranscribe,
   onPlay,
+  onShare,
+  sharingId = null,
   onShow,
   onDelete,
   showExportState = false,
@@ -176,6 +182,17 @@ export default function ClipList({
                     {isPlaying ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                     {isPlaying ? "اقفل" : "اسمع"}
                   </button>
+                  {/* 🎧 ملف الصوت على واتساب زي تسجيل الموبايل — حد يراجع ورا البرنامج */}
+                  {onShare && (
+                    <button
+                      className="btn-ghost btn-sm text-emerald-300"
+                      onClick={() => onShare(c.id)}
+                      disabled={!canPlay(c) || sharingId === c.id}
+                    >
+                      {sharingId === c.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Share2 className="h-3.5 w-3.5" />}
+                      مشاركة
+                    </button>
+                  )}
                   {c.result && (
                     <>
                       <button

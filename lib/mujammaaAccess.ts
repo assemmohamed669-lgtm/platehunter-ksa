@@ -39,6 +39,13 @@ export const MJ_STREET_FOR_DELEGATES = true;
  */
 export const MJ_SHARE_FOR_DELEGATES = true;
 
+/**
+ * 🎧 زرار «مشاركة» قدام كل مقطع (المالك ١١ ديسمبر ٢٠٢٦: «قدام كل مقطع المندوب بيسجله يقدر يعمل للمقطع دة مشاركه …
+ * يشارك المقطع دة علي واتس اب اكنه مسجله علي تسجيل الموبايل … يبعت المقطع لحد يراجع ورا البرنامج») — ملف صوت
+ * (m4a الآيفون · Ogg/Opus الأندرويد) — `components/mujammaa/lib/clipShare.ts`. السوبر أدمن الأول؛ للكل ⇒ true.
+ */
+export const MJ_CLIP_SHARE_FOR_DELEGATES = false;
+
 export interface AccessProfile {
   is_super?: boolean | null;
   voicex_enabled?: boolean | null;

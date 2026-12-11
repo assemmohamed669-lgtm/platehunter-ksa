@@ -119,6 +119,7 @@ import {
 import { VEHICLE_TYPE_KINDS } from "../lib/plateEntry";
 import { saveCorrections } from "../lib/sessionStore";
 import { BatchRecorder } from "../lib/batchRecorder";
+import { clipShareBlob, clipShareFileName, shareClipAudio } from "../lib/clipShare";
 import {
   makePlateEntry,
   type PlateEntry,
@@ -490,6 +491,7 @@ export default function BatchPage({
   hideCheckBox = false,
   onCheckInfo,
   canPause = false,
+  canShareClip = false,
   bgAllowed = false,
   bgEmail = null,
   streetBox = false,
@@ -535,6 +537,11 @@ export default function BatchPage({
    * (`MJ_PAUSE_FOR_DELEGATES` في `lib/mujammaaAccess.ts`).
    */
   canPause?: boolean;
+  /**
+   * 🎧 زرار «مشاركة» قدام كل مقطع — ملف الصوت على واتساب زي تسجيل الموبايل (المالك ١١ ديسمبر ٢٠٢٦) — السوبر أدمن
+   * الأول (`MJ_CLIP_SHARE_FOR_DELEGATES` في `lib/mujammaaAccess.ts`).
+   */
+  canShareClip?: boolean;
   /**
    * 🎙️ التسجيل يكمّل والمندوب في واتساب/الخريطة — أندرويد 1.8 (`lib/backgroundRecording.ts`، ٢٤ أكتوبر ٢٠٢٦).
    * السوبر أدمن الأول (`BG_RECORDING_FOR_ALL`).
@@ -2263,6 +2270,36 @@ export default function BatchPage({
   };
 
   /**
+   * 🎧 «مشاركة» — ملف صوت المقطع على واتساب زي تسجيل الموبايل (المالك ١١ ديسمبر ٢٠٢٦). نفس مصدر «اسمع» (المحفوظ ولا
+   * الذاكرة)، والأندرويد بيتغلّف Ogg/Opus عشان واتساب يشغّله (`lib/clipShare.ts`).
+   */
+  const [sharingClipId, setSharingClipId] = useState<string | null>(null);
+  const shareClip = async (id: string) => {
+    if (sharingClipId) return;
+    const c = storedClips.find((x) => x.id === id);
+    if (!c) return;
+    setSharingClipId(id);
+    try {
+      const store = await getClipStore();
+      let blob: Blob | null = null;
+      let audioErr: unknown = null;
+      try {
+        blob = await store.audio(id);
+      } catch (err) {
+        audioErr = err;
+      }
+      if (!blob?.size) blob = memoryAudio(id, blob?.type || mimeRef.current || "audio/webm") ?? blob;
+      if (!blob?.size) throw audioErr ?? new Error("مافيهوش صوت");
+      const out = await clipShareBlob(blob);
+      await shareClipAudio(out.blob, clipShareFileName(c, out.ext), "تسجيل");
+    } catch (err) {
+      errorLog.add("التصدير", `ماقدرناش نشارك المقطع: ${(err as Error)?.message ?? err}`);
+    } finally {
+      setSharingClipId(null);
+    }
+  };
+
+  /**
    * صوت المقطع من **أجزاء التسجيل اللي في الذاكرة** (آخر تسجيل، لو هو نفس
    * المقطع) — لما التخزين مابيردّش والمقطع اتحفظ كامل قبلها (فمش محجوز).
    */
@@ -3133,6 +3170,8 @@ export default function BatchPage({
         playing={clipAudio}
         onTranscribe={(id) => void transcribeClip(id)}
         onPlay={(id) => void playClip(id)}
+        onShare={canShareClip ? (id) => void shareClip(id) : undefined}
+        sharingId={sharingClipId}
         onShow={showClipPlates}
         onDelete={(id) => void deleteClip(id)}
         showExportState={!!onExportToRecords}
