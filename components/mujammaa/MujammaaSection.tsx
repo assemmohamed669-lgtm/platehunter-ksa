@@ -49,6 +49,7 @@ export default function MujammaaSection({
   hideCheckBox = false,
   onCheckInfo,
   canPause = false,
+  canShareClip = false,
   bgAllowed = false,
   bgEmail = null,
   streetBox = false,
@@ -69,6 +70,8 @@ export default function MujammaaSection({
   onCheckInfo?: ComponentProps<typeof BatchPage>["onCheckInfo"];
   /** ⏸️ زرار «وقف مؤقت» (٢٢ أكتوبر ٢٠٢٦) — للكل من ٢٤ أكتوبر (`MJ_PAUSE_FOR_DELEGATES`) */
   canPause?: boolean;
+  /** 🎧 «مشاركة» صوت كل مقطع على واتساب (١١ ديسمبر ٢٠٢٦) — السوبر أدمن الأول (`MJ_CLIP_SHARE_FOR_DELEGATES`) */
+  canShareClip?: boolean;
   /** 🎙️ التسجيل يكمّل في الخلفية (أندرويد 1.8) — السوبر أدمن الأول */
   bgAllowed?: boolean;
   /** 🧪 إيميل الحساب — حساب مراجعين أبل/جوجل بيكمّل في الخلفية قبل الفتح للكل (`BG_RECORDING_EMAILS`) */
@@ -226,6 +229,7 @@ export default function MujammaaSection({
         hideCheckBox={hideCheckBox}
         onCheckInfo={onCheckInfo}
         canPause={canPause}
+        canShareClip={canShareClip}
         bgAllowed={bgAllowed}
         bgEmail={bgEmail}
         streetBox={streetBox}
