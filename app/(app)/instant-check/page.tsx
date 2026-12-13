@@ -2321,7 +2321,7 @@ export default function InstantCheckPage() {
   const showRecorderCol = recTab === "mjdata" && tabEntries.some((e) => !!String(e.row?.[RECORDER_KEY] ?? "").trim());
   /**
    * 🏘️🛣️ «اسم الحي» و«اسم الشارع» يظهروا ويتعدّلوا جوّه البرنامج في «داتا التسجيلات» (المالك ١٣ ديسمبر ٢٠٢٦) —
-   * المحرّر كان بيعرض «الحي-الشارع» بتاع التشييك (فاضي لسجلات المجمّع) ومن غير شارع. السوبر أدمن الأول (`lib/mujammaaRecords.ts`).
+   * المحرّر كان بيعرض «الحي-الشارع» بتاع التشييك (فاضي لسجلات المجمّع) ومن غير شارع. للكل من ١٣ ديسمبر (`MJ_AREA_EDIT_FOR_ALL` في `lib/mujammaaRecords.ts`).
    */
   const mjAreaEdit = mjAreaEditOn(recTab, isSuper);
   /** «سجلاتي» — وفي «داتا التسجيلات» دايماً سجلاتي (المجموعة في «سجل التشييك») */

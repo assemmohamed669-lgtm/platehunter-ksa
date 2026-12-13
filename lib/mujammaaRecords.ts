@@ -45,9 +45,9 @@ export function mujammaaDistrictOf(row?: Record<string, unknown> | null): string
  * نافذة «تعديل اللوحات» كانت بتقرا الحي بـ`areaOf` (عمود «الحي-الشارع» بتاع التشييك) فكان «—» دايماً لسجلات المجمّع،
  * والشارع مالوش عمود. العمودين هنا بنفس أسامي `mujammaaRecordOf` والمشاركة — التعديل بيتكتب في نفس المفتاح.
  *
- * 🛑 السوبر أدمن الأول؛ الرجوع/الفتح للكل = `MJ_AREA_EDIT_FOR_ALL`.
+ * 🟢 للكل من ١٣ ديسمبر ٢٠٢٦ (المالك: «افتح للكل»). الرجوع للسوبر أدمن بس = `MJ_AREA_EDIT_FOR_ALL = false`.
  */
-export const MJ_AREA_EDIT_FOR_ALL = false;
+export const MJ_AREA_EDIT_FOR_ALL = true;
 export const MJ_AREA_EDIT_COLUMNS = [MUJAMMAA_DISTRICT_KEY, STREET_KEY] as const;
 
 /** العمودين ظاهرين؟ في «داتا التسجيلات» بس — «سجل التشييك» زي ما هو. */

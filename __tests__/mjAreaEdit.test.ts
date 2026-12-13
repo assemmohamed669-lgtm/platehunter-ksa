@@ -10,7 +10,7 @@
  * خالص. المشاركة (`buildFieldRows`) كانت بتقراهم صح، عشان كده بيظهروا في الواتساب.
  *
  * ⛔ «سجل التشييك» (اللي المناديب شغّالين عليه) مايتغيّرش ولا حرف — كله ورا `recTab === "mjdata"`.
- * 🛑 السوبر أدمن الأول (`MJ_AREA_EDIT_FOR_ALL = false`) — الكل بعد تجربة المالك.
+ * 🟢 للكل من ١٣ ديسمبر ٢٠٢٦ (`MJ_AREA_EDIT_FOR_ALL = true`) — المالك: «افتح للكل». الرجوع = `false` (السوبر أدمن بس).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -51,10 +51,11 @@ describe("أعمدة الحي والشارع في «تعديل اللوحات»"
     expect(mjAreaEditValue(undefined, "اسم الحي")).toBe("");
   });
 
-  it("🛑 السوبر أدمن بس الأول — وفي «داتا التسجيلات» بس", () => {
-    expect(MJ_AREA_EDIT_FOR_ALL).toBe(false);
+  it("🟢 للكل (المالك ١٣ ديسمبر: «افتح للكل») — وفي «داتا التسجيلات» بس", () => {
+    expect(MJ_AREA_EDIT_FOR_ALL).toBe(true);
     expect(mjAreaEditOn("mjdata", true)).toBe(true);
-    expect(mjAreaEditOn("mjdata", false)).toBe(false);
+    expect(mjAreaEditOn("mjdata", false)).toBe(true);
+    // ⛔ «سجل التشييك» زي ما هو للكل
     expect(mjAreaEditOn("check", true)).toBe(false);
     expect(mjAreaEditOn("check", false)).toBe(false);
   });
