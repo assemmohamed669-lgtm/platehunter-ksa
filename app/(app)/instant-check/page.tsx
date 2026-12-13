@@ -55,7 +55,7 @@ import { pushOneChassis, pushChassisRecords, restoreChassisRecords } from "@/lib
 import { supabase } from "@/lib/supabaseClient";
 import { diagEnabledFor, diagNote } from "@/lib/deviceDiag";
 import { localRecordStats, pickAreaProbeIds, areaProbeRow } from "@/lib/recordsSyncDiag";
-import { isMujammaaRecord, mujammaaDistrictOf } from "@/lib/mujammaaRecords";
+import { isMujammaaRecord, MJ_AREA_EDIT_COLUMNS, mjAreaEditOn, mjAreaEditValue, mujammaaDistrictOf } from "@/lib/mujammaaRecords";
 import { ownRecordColumns, recordDistrictOf } from "@/lib/recordsShareColumns";
 /** 🧾 عمود «اسم المسجّل» في سجلات المجمّع (`lib/mujammaaRecords.ts`) */
 const RECORDER_KEY = "اسم المسجّل";
@@ -2319,6 +2319,11 @@ export default function InstantCheckPage() {
    * المربع دة يتكتب فيه»). «سجل التشييك» زي ما هو.
    */
   const showRecorderCol = recTab === "mjdata" && tabEntries.some((e) => !!String(e.row?.[RECORDER_KEY] ?? "").trim());
+  /**
+   * 🏘️🛣️ «اسم الحي» و«اسم الشارع» يظهروا ويتعدّلوا جوّه البرنامج في «داتا التسجيلات» (المالك ١٣ ديسمبر ٢٠٢٦) —
+   * المحرّر كان بيعرض «الحي-الشارع» بتاع التشييك (فاضي لسجلات المجمّع) ومن غير شارع. السوبر أدمن الأول (`lib/mujammaaRecords.ts`).
+   */
+  const mjAreaEdit = mjAreaEditOn(recTab, isSuper);
   /** «سجلاتي» — وفي «داتا التسجيلات» دايماً سجلاتي (المجموعة في «سجل التشييك») */
   const scopeMine = recTab === "mjdata" || recordsScope === "mine";
   /** 📍 لوحاتي اللي ليها موقع ومن غير حي (لزرار «املأ الحي والشارع») — بس لما الزرار ظاهر */
@@ -6756,6 +6761,7 @@ export default function InstantCheckPage() {
                       <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">النوع</th>
                       <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">ملاحظات</th>
                       <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">{recTab === "mjdata" ? "اسم الحي" : "الحي-الشارع"}</th>
+                      {mjAreaEdit && <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">اسم الشارع</th>}
                       {showRecorderCol && <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">اسم المسجّل</th>}
                       {dynCols.map((h) => (
                         <th key={h} className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">{h}</th>
@@ -6809,6 +6815,7 @@ export default function InstantCheckPage() {
                             : <EditableCell value={entryNotes(e)} placeholder="ملاحظة…" onSave={(v) => void editFieldEntry(e.id, { notes: v })} />}
                         </td>
                         <td className="border-l border-border px-3 py-2 whitespace-nowrap text-muted">{(recTab === "mjdata" ? mujammaaDistrictOf(e.row) : areaOf(e.row)) || "—"}</td>
+                        {mjAreaEdit && <td className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">{String(e.row?.[STREET_KEY] ?? "") || "—"}</td>}
                         {showRecorderCol && <td className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">{String(e.row?.[RECORDER_KEY] ?? "") || "—"}</td>}
                         {dynCols.map((h) => (
                           <td key={h} className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">{e.row[h] || "—"}</td>
@@ -7001,7 +7008,12 @@ export default function InstantCheckPage() {
                             التاريخ) مختفية رغم إنها ظاهرة في الـ٤ اللي فوق. */}
                         <th className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap">النوع</th>
                         <th className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap">ملاحظات</th>
-                        <th className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap">الحي-الشارع</th>
+                        {/* 🏘️🛣️ «داتا التسجيلات»: الحي والشارع عمودين بيتعدّلوا (`mjAreaEdit`) — «سجل التشييك» زي ما هو */}
+                        {mjAreaEdit
+                          ? MJ_AREA_EDIT_COLUMNS.map((k) => (
+                            <th key={k} className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap">{k}</th>
+                          ))
+                          : <th className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap">الحي-الشارع</th>}
                         {shownCols.map((h) => (
                           <th key={h} className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap">{h}</th>
                         ))}
@@ -7039,7 +7051,16 @@ export default function InstantCheckPage() {
                               placeholder="ملاحظة…"
                               className="w-28 rounded border border-transparent bg-transparent px-2 py-1 text-ink placeholder:text-muted hover:border-border focus:border-primary focus:bg-surface-2 focus:outline-none" />
                           </td>
-                          <td className="border-l border-border p-1 whitespace-nowrap text-muted">{areaOf(e.row) || "—"}</td>
+                          {/* الحي والشارع بيتعدّلوا في **المسوّدة** زي النوع والملاحظات (بيتحفظوا مع «احفظ التعديلات») */}
+                          {mjAreaEdit
+                            ? MJ_AREA_EDIT_COLUMNS.map((k) => (
+                              <td key={k} className="border-l border-border p-1 whitespace-nowrap">
+                                <input dir="rtl" value={mjAreaEditValue(e.row, k)} readOnly={memberLocks.edit} onChange={(ev) => peUpdateField(e.id, k, ev.target.value)}
+                                  placeholder={k === STREET_KEY ? "الشارع…" : "الحي…"}
+                                  className="w-28 rounded border border-transparent bg-transparent px-2 py-1 text-ink placeholder:text-muted hover:border-border focus:border-primary focus:bg-surface-2 focus:outline-none" />
+                              </td>
+                            ))
+                            : <td className="border-l border-border p-1 whitespace-nowrap text-muted">{areaOf(e.row) || "—"}</td>}
                           {shownCols.map((h) => (
                             <td key={h} className="border-l border-border p-1 whitespace-nowrap">
                               <input dir="rtl" value={e.row[h] ?? ""} readOnly={memberLocks.edit} onChange={(ev) => peUpdateField(e.id, h, ev.target.value)}
