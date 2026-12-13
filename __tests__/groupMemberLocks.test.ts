@@ -152,7 +152,8 @@ describe("🔴 التوصيل", () => {
     expect(ic).toMatch(/\.filter\(\(t\) => !lockedTabs\.has\(t\.key as "sheet" \| "sort"\)\)/);
     expect(ic).toMatch(/lockedCheckTabs\(memberLocks\)\.has\(mode\)\) setMode\("manual"\)/);
     expect(ic).toMatch(/voiceOnly && mode === "sort" && !lockedTabs\.has\("sort"\)/);
-    expect((ic.match(/readOnly=\{memberLocks\.edit\}/g) ?? []).length).toBe(4);
+    // كل خانة إدخال في المحرّر مقفولة للعضو: اللوحة · النوع · الملاحظات · أعمدة الملف · الحي/الشارع («داتا التسجيلات» ١٣/١٢)
+    expect((ic.match(/readOnly=\{memberLocks\.edit\}/g) ?? []).length).toBe(5);
     expect(ic).toMatch(/memberLocks\.download \? "hidden" : ""/);
     expect(ic).toMatch(/\{!memberLocks\.edit && <button onClick=\{\(\) => peDeleteEntry/);
   });

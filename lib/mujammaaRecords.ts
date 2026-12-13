@@ -38,6 +38,32 @@ export function mujammaaDistrictOf(row?: Record<string, unknown> | null): string
   return String(row?.[MUJAMMAA_DISTRICT_KEY] ?? "").trim() || areaOf(row);
 }
 
+/**
+ * 🏘️🛣️ «اسم الحي» و«اسم الشارع» جوّه البرنامج في «داتا التسجيلات» (المالك ١٣ ديسمبر ٢٠٢٦: «مش مبين فيه الشارع والحي
+ * اظهرهم علشان المناديب … عايزين نعدل في الشارع والحي … بيظهر معاهم عادي لما بيشاركو ملف التسجيل واتس اب»).
+ *
+ * نافذة «تعديل اللوحات» كانت بتقرا الحي بـ`areaOf` (عمود «الحي-الشارع» بتاع التشييك) فكان «—» دايماً لسجلات المجمّع،
+ * والشارع مالوش عمود. العمودين هنا بنفس أسامي `mujammaaRecordOf` والمشاركة — التعديل بيتكتب في نفس المفتاح.
+ *
+ * 🟢 للكل من ١٣ ديسمبر ٢٠٢٦ (المالك: «افتح للكل»). الرجوع للسوبر أدمن بس = `MJ_AREA_EDIT_FOR_ALL = false`.
+ */
+export const MJ_AREA_EDIT_FOR_ALL = true;
+export const MJ_AREA_EDIT_COLUMNS = [MUJAMMAA_DISTRICT_KEY, STREET_KEY] as const;
+
+/** العمودين ظاهرين؟ في «داتا التسجيلات» بس — «سجل التشييك» زي ما هو. */
+export function mjAreaEditOn(recTab: "check" | "mjdata", isSuper: boolean): boolean {
+  return recTab === "mjdata" && (MJ_AREA_EDIT_FOR_ALL || isSuper);
+}
+
+/**
+ * قيمة الخانة في المحرّر. الحي من غير «اسم الحي» ⇒ نفس اللي في العرض والمشاركة (`mujammaaDistrictOf`). ولو المندوب مسح
+ * الخانة بإيده (المفتاح موجود وفاضي) ⇒ فاضية — من غير كده الكلام القديم كان هيرجع في الخانة وهو بيكتب.
+ */
+export function mjAreaEditValue(row: Record<string, unknown> | null | undefined, key: string): string {
+  if (row && Object.prototype.hasOwnProperty.call(row, key)) return String(row[key] ?? "");
+  return key === MUJAMMAA_DISTRICT_KEY ? mujammaaDistrictOf(row) : "";
+}
+
 /** السجل جاي من المجمّع؟ (البادئة بتتحفظ على السيرفر في `local_id` ⇒ بترجع زي ما هي) */
 export function isMujammaaRecord(e: { id?: string | null } | null | undefined): boolean {
   return typeof e?.id === "string" && e.id.startsWith(MUJAMMAA_RECORD_PREFIX);
