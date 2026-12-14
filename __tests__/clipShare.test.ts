@@ -5,7 +5,7 @@
  *  · الآيفون بيسجّل m4a ⇒ بيتبعت زي ما هو (واتساب بيشغّله).
  *  · الأندرويد بيسجّل WebM/Opus ⇒ واتساب مابيشغّلوش ⇒ **إعادة تغليف** لـOgg/Opus (صيغة الفويس نوت بتاعة واتساب) من غير
  *    ما الصوت يتلمس (نفس الباكتات بالبايت).
- *  · السوبر أدمن الأول (`MJ_CLIP_SHARE_FOR_DELEGATES = false`).
+ *  · كان السوبر أدمن الأول؛ المالك جرّبه واتفتح للكل ١٤ ديسمبر (`MJ_CLIP_SHARE_FOR_DELEGATES = true`).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -194,8 +194,8 @@ describe("🔌 التوصيل — السوبر أدمن الأول", () => {
   const SECTION = read("components", "mujammaa", "MujammaaSection.tsx");
   const REG = read("app", "(app)", "registration", "page.tsx");
 
-  it("🔴 المفتاح مقفول للمناديب لحد تجربة المالك", () => {
-    expect(MJ_CLIP_SHARE_FOR_DELEGATES).toBe(false);
+  it("🟢 مفتوح للكل بعد تجربة المالك (١٤ ديسمبر: «انا جربته وشغال افتحه للكل»)", () => {
+    expect(MJ_CLIP_SHARE_FOR_DELEGATES).toBe(true);
     expect(REG).toMatch(/canShareClip=\{superOk \|\| MJ_CLIP_SHARE_FOR_DELEGATES\}/);
     expect(SECTION).toMatch(/canShareClip=\{canShareClip\}/);
   });
