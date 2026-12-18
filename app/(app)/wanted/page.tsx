@@ -31,6 +31,7 @@ import { gpsCellCoords, gpsCellToLink, toMapsLink } from "@/lib/gps";
 import { buildColoredSortExcel } from "@/lib/excel";
 import { playSortBeep } from "@/lib/sortBeep";
 import { resolveCheckColumns, inferVehicleType } from "@/lib/wantedColumns";
+import { recordPlaceOf } from "@/lib/recordPlace";
 import { resolveResultColumns } from "@/lib/resultColumns";
 import { detectLocationColumn, neighborsInSameLocation } from "@/lib/locationNeighbors";
 import LocationNeighborsModal, { type NeighborsView } from "@/components/LocationNeighborsModal";
@@ -377,9 +378,9 @@ export default function WantedPage() {
         if (!norm || !wanted.has(norm)) continue;
         const brand = brandOf(norm);
         const recType = (e.row?.["النوع"] || e.row?.["نوع السيارة"] || "").trim();
-        // العنوان (الشارع) والحي عمودين منفصلين — زي نافذة الداتا بالظبط.
-        const address = (e.row?.["الشارع"] || e.row?.["العنوان"] || "").trim();
-        const district = (e.row?.["الحي"] || e.row?.["اسم الموقع"] || "").trim();
+        // العنوان والحي عمودين منفصلين — زي نافذة الداتا بالظبط. حي المندوب بأي اسم (التشييك/Voice PRO/المجمّع/التسجيل)،
+        // كان بيقرا «الشارع»/«العنوان» بس فيطلع فاضي (المالك ١٨ ديسمبر ٢٠٢٦ — `lib/recordPlace.ts`).
+        const { address, district } = recordPlaceOf(e);
         rRows.push({
           id: `r${j++}`,
           plate: bankPlateToArabic(e.plate).trim() || e.plate,

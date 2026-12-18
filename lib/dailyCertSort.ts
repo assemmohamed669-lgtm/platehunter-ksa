@@ -22,6 +22,7 @@ import { normalizeChassis } from "./chassis";
 import { resolveDataPlateCol } from "./dataSources";
 import { resolveResultColumns } from "./resultColumns";
 import { gpsCellCoords, gpsCellToLink, toMapsLink } from "./gps";
+import { recordPlaceOf } from "./recordPlace";
 
 type Row = Record<string, string>;
 
@@ -142,8 +143,8 @@ export async function runDailyCertSort(input: DailyCertSortInput): Promise<Daily
     const place: PlaceRow = {
       id: `r:${e.id}`, plate, norm: c.plate || asVin,
       type: (e.row?.["النوع"] || e.row?.["نوع السيارة"] || "").trim(),
-      address: (e.row?.["الشارع"] || e.row?.["العنوان"] || "").trim(),
-      district: (e.row?.["الحي"] || e.row?.["اسم الموقع"] || "").trim(),
+      // 📍 حي المندوب بأي اسم (التشييك/Voice PRO/المجمّع/التسجيل) — كان بيقرا «الشارع»/«العنوان» بس فيطلع فاضي (١٨/١٢)
+      ...recordPlaceOf(e),
       date: e.checkedAt ? input.fmtDate(e.checkedAt) : (e.row?.["التاريخ"] || e.row?.["تاريخ التسجيل"] || "").trim(),
       mapsLink: e.mapsLink || "", lat: e.lat, lng: e.lng,
     };
