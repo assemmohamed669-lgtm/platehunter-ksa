@@ -19,8 +19,11 @@ import { useEffect, useState } from "react";
 import type { WantedRow } from "@/components/WantedResultsTable";
 import type { CertColPrefs } from "./certColumns";
 
-/** للكل؟ — false = السوبر أدمن + اللي في `CERT_DISTRICT_DEFAULT_IDS` بس (لحد ما المالك يجرّب). */
-export const CERT_DISTRICT_DEFAULT_FOR_ALL = false;
+/**
+ * للكل؟ — 🟢 من ١٨ ديسمبر ٢٠٢٦ (المالك: «الناس لما بتفرز علي الشهايد ليه مش بيظهر … عمود العنوان» ⇒ «للكل على طول»).
+ * false = السوبر أدمن + اللي في `CERT_DISTRICT_DEFAULT_IDS` بس.
+ */
+export const CERT_DISTRICT_DEFAULT_FOR_ALL = true;
 
 export const CERT_DISTRICT_DEFAULT_IDS: string[] = [
   "b6c7d5a7-e967-4d80-9265-3b1a42795c9e",   // عادل عطية (آيفون)

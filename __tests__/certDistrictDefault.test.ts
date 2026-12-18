@@ -21,14 +21,14 @@ import type { WantedRow } from "@/components/WantedResultsTable";
 const ADEL = "b6c7d5a7-e967-4d80-9265-3b1a42795c9e";
 const ON = { districtDefault: true };
 
-describe("مين ياخدها — السوبر أدمن + عادل الأول", () => {
-  it("🔴 عادل والسوبر أدمن آه، وأي حد تاني لأ", () => {
-    expect(CERT_DISTRICT_DEFAULT_FOR_ALL).toBe(false);
+describe("مين ياخدها — كان السوبر أدمن + عادل الأول، و🟢 للكل من ١٨ ديسمبر ٢٠٢٦", () => {
+  it("🟢 للكل: أي مندوب (عادل والسوبر أدمن زي الأول)", () => {
+    expect(CERT_DISTRICT_DEFAULT_FOR_ALL).toBe(true);
     expect(CERT_DISTRICT_DEFAULT_IDS).toContain(ADEL);
     expect(certDistrictDefaultFor(ADEL, false)).toBe(true);
     expect(certDistrictDefaultFor("x", true)).toBe(true);
-    expect(certDistrictDefaultFor("x", false)).toBe(false);
-    expect(certDistrictDefaultFor(null, false)).toBe(false);
+    expect(certDistrictDefaultFor("x", false)).toBe(true);
+    expect(certDistrictDefaultFor(null, false)).toBe(true);
   });
 });
 
