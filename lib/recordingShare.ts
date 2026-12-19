@@ -51,15 +51,19 @@ const txt = (v: unknown) => String(v ?? "").trim();
  * صفوف الشيت بأعمدة جدول الصفحة، بالترتيب الزمني (اللي اتقال الأول فوق)، و`rowColors` = لون كل صف: اللوحة اللي
  * اتكررت (بعد التطبيع) كل نسخها بلون واحد وكل لوحة مكررة لون جديد، واللي مرة واحدة `null`.
  * «اسم الشارع» و«اسم المسجّل» بيطلعوا بس لو فيه قيمة (زي الجدول).
+ * 📚 `keepOrder` (جدول «تفريغ كل المقاطع» — المالك ١٩ ديسمبر ٢٠٢٦): الصفوف بترتيب الجدول نفسه = لوحات مقطع ١ فوق ومقطع ٢
+ * تحتهم … حتى لو وقت مقطع مرفوع متداخل مع اللي بعده.
  */
-export function recordingShareRows(entries: readonly PlateEntry[]): {
+export function recordingShareRows(entries: readonly PlateEntry[], opts?: { keepOrder?: boolean }): {
   rows: Record<string, string>[];
   rowColors: (string | null)[];
 } {
-  const sorted = entries
-    .map((e, i) => ({ e, i }))
-    .sort((a, b) => (a.e.capturedAt - b.e.capturedAt) || (a.i - b.i))
-    .map(({ e }) => e);
+  const sorted = opts?.keepOrder
+    ? entries.slice()
+    : entries
+        .map((e, i) => ({ e, i }))
+        .sort((a, b) => (a.e.capturedAt - b.e.capturedAt) || (a.i - b.i))
+        .map(({ e }) => e);
   const showStreet = sorted.some((e) => txt(e.streetName) !== "");
   const showRecorder = sorted.some((e) => txt(e.recorderName) !== "");
 

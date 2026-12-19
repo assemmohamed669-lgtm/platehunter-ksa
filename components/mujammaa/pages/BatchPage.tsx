@@ -119,7 +119,14 @@ import {
 import { VEHICLE_TYPE_KINDS } from "../lib/plateEntry";
 import { saveCorrections } from "../lib/sessionStore";
 import { BatchRecorder } from "../lib/batchRecorder";
-import { clipShareBlob, clipShareFileName, shareClipAudio } from "../lib/clipShare";
+import { clipShareBlob, clipShareFileName, shareClipAudio, shareClipAudios } from "../lib/clipShare";
+import {
+  bulkTranscribeIds,
+  clipResultFromTable,
+  clipsInOrder,
+  combineClipEntries,
+  deleteAfterExportQuestion,
+} from "../lib/clipBulk";
 import {
   makePlateEntry,
   type PlateEntry,
@@ -462,6 +469,8 @@ const RETRY_SAVE_MS = 20_000;
 
 /** 📋 الجدول المسترجَع من الجلسة بيعرض لوحات أنهي مقطع (بيتحفظ مع الجلسة) */
 const TABLE_CLIP_KEY = "mj:batch:tableClip";
+/** 📚 الجدول بيعرض لوحات «تفريغ كل المقاطع» — معرّفات المقاطع بالترتيب (JSON) */
+const TABLE_CLIPS_KEY = "mj:batch:tableClips";
 
 const PHASE_LABEL: Record<Phase, string> = {
   idle: "جاهز",
@@ -524,7 +533,7 @@ export default function BatchPage({
    * 📤 «مشاركة التسجيل» (المالك ٢ ديسمبر ٢٠٢٦: «يشارك معاه التسجيلات اللي فرغها واتس اب … اللي موجود في الصفحه مش
    * كل التسجيلات») — صفحة التسجيل بتبني الشيت المنسّق وتشاركه (`lib/recordingShare.ts`). بيتبعتله الجدول بس.
    */
-  onShareSheet?: (entries: PlateEntry[]) => Promise<void>;
+  onShareSheet?: (entries: PlateEntry[], opts?: { keepOrder?: boolean }) => Promise<void>;
   /**
    * 📥 «التسجيل» بيعرض مربع ملف التشييك نفسه (رفع/تغيير/مسح — `components/SharedCheckFileBox.tsx`) ⇒
    * مربع القراية بتاع المجمّع بيستخبى (مايبقاش فيه مربعين لنفس الملف).
@@ -819,9 +828,25 @@ export default function BatchPage({
    */
   const setTableClip = (id: string | null) => {
     tableClipIdRef.current = id;
+    tableGroupRef.current = null;
     try {
       if (id) localStorage.setItem(TABLE_CLIP_KEY, id);
       else localStorage.removeItem(TABLE_CLIP_KEY);
+      localStorage.removeItem(TABLE_CLIPS_KEY);
+    } catch {
+      /* تخزين مقفول — الربط للجلسة دي بس */
+    }
+  };
+  /**
+   * 📚 الجدول بيعرض لوحات **كذا مقطع** («تفريغ كل المقاطع» — المالك ١٩ ديسمبر ٢٠٢٦): مقطع ١ فوق ومقطع ٢ تحتهم …
+   * التعديل/المسح بيرجع لكل مقطع لوحاته هو (`saveTableToClips`)، و«تصدير للسجلات» بيصدّر الكل ويسأل يمسح المقاطع ولا لأ.
+   */
+  const tableGroupRef = useRef<string[] | null>(null);
+  const setTableGroup = (ids: string[]) => {
+    setTableClip(null);
+    tableGroupRef.current = ids;
+    try {
+      localStorage.setItem(TABLE_CLIPS_KEY, JSON.stringify(ids));
     } catch {
       /* تخزين مقفول — الربط للجلسة دي بس */
     }
@@ -1407,6 +1432,7 @@ export default function BatchPage({
     setEntries([]);
     // الجلسة لسه شايلة الجدول ده (saveSession مابتحفظش الفاضي) ⇒ مفتاح الربط يفضل، والرجوع للصفحة يربطه تاني
     tableClipIdRef.current = null;
+    tableGroupRef.current = null;
     setExportMsg(null);
     setEditing(null);
     audioBlobRef.current = null;
@@ -2373,6 +2399,117 @@ export default function BatchPage({
   };
 
   /**
+   * ==========================================================================
+   *  📚 «تفريغ/مسح/مشاركة كل المقاطع» (المالك ١٩ ديسمبر ٢٠٢٦)
+   * ==========================================================================
+   * «يتفرغو بالترتيب يعني مقطع ١ يتفرغ الاول وبعده مقطع ٢ … مقطع ١ ظاهر في الشيت الاول مقطع ٢ لوحاته تحتهم».
+   *  · كل اللي لسه ماتفرّغش بيدخل **نفس** الطابور بالدور — الدور بيتحجز لحظة الدوسة (`queueSeqRef`)، فمقطع ١ الأول
+   *    حتى لو صوت مقطع ٢ اتقري أسرع. المتفرّغ قبل كده مابيتفرّغش تاني (ده «فرّغ تاني» قدامه بتحذيره).
+   *  · لما الكل يخلص (والطابور فاضي) الجدول بيعرض لوحاتهم كلهم بالترتيب (`settleBulk` ⇒ `showManyPlates`).
+   */
+  const bulkRef = useRef<string[] | null>(null);
+  const transcribeMany = (ids: string[]) => {
+    if (exportingRef.current) {
+      errorLog.add("التفريغ", "استنى التصدير للسجلات يخلص وبعدين فرّغ.");
+      return;
+    }
+    const want = new Set(ids);
+    const targets = clipsInOrder(
+      storedClipsRef.current.filter(
+        (c) => want.has(c.id) && c.id !== recSessionRef.current?.clipId && c.status !== "recording"
+      )
+    );
+    if (targets.length === 0) return;
+    bulkRef.current = targets.map((c) => c.id);
+    for (const id of bulkTranscribeIds(targets)) void transcribeClip(id);
+    // مافيش حاجة تتفرّغ (كلهم متفرّغين) ⇒ لوحاتهم على طول
+    settleBulk();
+  };
+
+  /** مقاطع «الكل» خلصت والطابور فاضي ⇒ الجدول بلوحاتهم كلهم. لسه فيه شغل ⇒ العامل بيندهها تاني لما يخلص. */
+  const settleBulk = () => {
+    const ids = bulkRef.current;
+    if (!ids || unmountedRef.current) return;
+    const mine = new Set(ids);
+    if ([...queuingRef.current].some((id) => mine.has(id))) return;
+    if ([...preparingRef.current.keys()].some((id) => mine.has(id))) return;
+    // الطابور لسه شغّال (مقاطع الكل أو غيرها) ⇒ الجدول هيتبدّل بنتيجته — نستنى العامل يخلص
+    if (clipsRef.current.some((j) => j.status === "waiting" || j.status === "working")) return;
+    bulkRef.current = null;
+    void showManyPlates(ids);
+  };
+
+  /** جدول الكل: لوحات كل مقطع بالترتيب (مقطع ١ فوق) بحالتها على ملف التشييك **الحالي** */
+  const showManyPlates = async (ids: string[]) => {
+    let list: StoredClip[] = [];
+    try {
+      const store = await getClipStore();
+      const got = await Promise.all(ids.map((id) => store.get(id).catch(() => undefined)));
+      list = got.filter((c): c is StoredClip => !!c);
+    } catch {
+      list = storedClipsRef.current.filter((c) => ids.includes(c.id));
+    }
+    // في الوقت ده بدأ تفريغ تاني أو تصدير ⇒ مانلمسش الجدول
+    if (unmountedRef.current || exportingRef.current) return;
+    if (clipsRef.current.some((j) => j.status === "waiting" || j.status === "working")) return;
+    const { entries: all, ids: withPlates } = combineClipEntries(list);
+    if (withPlates.length === 0) return;
+    const fresh = rematchEntries(all, (p) => matchInCheckSheet(sheetRef.current, p)).entries;
+    entriesBaseRef.current = [];
+    entriesRef.current = fresh;
+    setEntries(fresh);
+    setTableGroup(withPlates);
+    setEditing(null);
+    setConfirmClear(false);
+    const labels = clipsInOrder(list.filter((c) => withPlates.includes(c.id))).map((c) => c.label);
+    setExportMsg(
+      `📚 لوحات ${withPlates.length} مقطع في الجدول بالترتيب (${labels.join("، ")}) — «مشاركة التسجيل» و«تصدير للسجلات» بياخدوهم كلهم.`
+    );
+  };
+
+  /** 📚 «مسح كل المقاطع» / «مسح المحدد» (بعد «أيوه امسح الكل») — واحد ورا التاني بنفس قواعد «امسح» */
+  const deleteClips = async (ids: string[]) => {
+    for (const id of ids) await deleteClip(id);
+  };
+
+  /** 📚 «مشاركة الكل» / «مشاركة المحدد» — كل ملفات الصوت في قايمة مشاركة واحدة، مقطع ١ الأول */
+  const [sharingMany, setSharingMany] = useState(false);
+  const shareClips = async (ids: string[]) => {
+    if (sharingMany || sharingClipId) return;
+    const want = new Set(ids);
+    const list = clipsInOrder(storedClips.filter((c) => want.has(c.id)));
+    if (list.length === 0) return;
+    setSharingMany(true);
+    try {
+      const store = await getClipStore();
+      const files: { blob: Blob; filename: string }[] = [];
+      const missing: string[] = [];
+      for (const c of list) {
+        let blob: Blob | null = null;
+        try {
+          blob = await store.audio(c.id);
+        } catch {
+          blob = null;
+        }
+        if (!blob?.size) blob = memoryAudio(c.id, blob?.type || c.mime || mimeRef.current || "audio/webm") ?? blob;
+        if (!blob?.size) {
+          missing.push(c.label);
+          continue;
+        }
+        const out = await clipShareBlob(blob);
+        files.push({ blob: out.blob, filename: clipShareFileName(c, out.ext) });
+      }
+      if (files.length === 0) throw new Error("مافيش صوت في المقاطع دي");
+      if (missing.length) errorLog.add("التصدير", `${missing.join("، ")} مالهمش صوت محفوظ — اتشارك الباقي`);
+      await shareClipAudios(files, "تسجيل");
+    } catch (err) {
+      errorLog.add("التصدير", `ماقدرناش نشارك المقاطع: ${(err as Error)?.message ?? err}`);
+    } finally {
+      setSharingMany(false);
+    }
+  };
+
+  /**
    * العامل — بياخد مقطع مستني، يفرّغه، ينشر نتايجه، ويعدّي للّي بعده.
    * واحد في المرة (الكارت مايشيلش اتنين مع بعض بكفاءة).
    */
@@ -2430,6 +2567,7 @@ export default function BatchPage({
         // 🔴 التفريغ ده بيفضّي الجدول ويحط لوحاته هو ⇒ الجدول مش مربوط بالمقطع اللي قبله (التعديل أو التصدير
         // كان بيكتب فوق لوحات مقطع تاني لما الرد يتقطع بعد اللوحات) — بيترَبط تاني بعد النجاح بس.
         tableClipIdRef.current = null;
+        tableGroupRef.current = null;
         setExportMsg(null);
         // وقت نطق لوحة من غير توقيت بياخد آخر وقت معروف **في المقطع ده** (مش المقطع اللي قبله)
         lastKnownSpokenAtRef.current = 0;
@@ -2596,6 +2734,7 @@ export default function BatchPage({
       }
     } finally {
       workerRef.current = false;
+      settleBulk();
     }
   };
 
@@ -2682,9 +2821,42 @@ export default function BatchPage({
     setEntries((prev) => prev.filter((e) => e.id !== id));
   };
 
+  /**
+   * 📚 جدول الكل ⇒ كل مقطع ياخد لوحاته **هو** من الجدول (بالمعرّف) بتعديلاتها، و`exported` = اللي اتحفظ في السجلات.
+   * بيرجّع المقاطع اللي فضيت (كل لوحاتها اتصدّرت/اتشالت) — دول اللي بيتسأل عليهم «تمسحهم؟» بعد التصدير.
+   */
+  const saveTableToClips = useCallback(
+    async (next: PlateEntry[], ids: readonly string[], exported?: ReadonlySet<string>): Promise<string[]> => {
+      const emptied: string[] = [];
+      for (const id of ids) {
+        let c: StoredClip | undefined;
+        try {
+          c = await (await getClipStore()).get(id);
+        } catch {
+          c = storedClipsRef.current.find((x) => x.id === id);
+        }
+        if (!c?.result) continue;
+        const result = clipResultFromTable(c.result, next, exported, Date.now());
+        try {
+          await markClip(id, { result });
+        } catch {
+          continue;
+        }
+        if (result.entries.length === 0) emptied.push(id);
+      }
+      return emptied;
+    },
+    [markClip, getClipStore]
+  );
+
   /** نتيجة المقطع اللي الجدول بيعرضه = الجدول (بعد تعديل/مسح/تصدير) */
   const saveTableToClip = useCallback(
     async (next: PlateEntry[], extra?: { exported?: number; clipId?: string | null }): Promise<boolean> => {
+      // 📚 جدول الكل ⇒ كل مقطع لوحاته هو
+      if (extra?.clipId === undefined && !tableClipIdRef.current && tableGroupRef.current) {
+        await saveTableToClips(next, tableGroupRef.current);
+        return true;
+      }
       const id = extra?.clipId !== undefined ? extra.clipId : tableClipIdRef.current;
       if (!id) return true;
       // من التخزين نفسه — بيستنى نتيجة التفريغ اللي لسه بتتكتب (القايمة المعروضة ممكن تكون قبلها)
@@ -2711,7 +2883,7 @@ export default function BatchPage({
       });
       return true;
     },
-    [markClip, getClipStore]
+    [markClip, getClipStore, saveTableToClips]
   );
 
   // 📋 الجدول رجع من الجلسة ⇒ يرجع مربوط بمقطعه — بس لو لوحاته فعلاً من المقطع ده (نفس المعرّفات)
@@ -2719,14 +2891,26 @@ export default function BatchPage({
   useEffect(() => {
     if (bindRestoredRef.current || storedClips.length === 0) return;
     bindRestoredRef.current = true;
-    if (tableClipIdRef.current) return;
+    if (tableClipIdRef.current || tableGroupRef.current) return;
     let saved: string | null = null;
+    let savedGroup: string[] = [];
     try {
       saved = localStorage.getItem(TABLE_CLIP_KEY);
+      const g = JSON.parse(localStorage.getItem(TABLE_CLIPS_KEY) || "[]");
+      if (Array.isArray(g)) savedGroup = g.filter((x): x is string => typeof x === "string");
     } catch {
       saved = null;
     }
     const ids = new Set(entriesRef.current.concat(entries).map((e) => e.id));
+    // 📚 جدول الكل رجع من الجلسة ⇒ يرجع مربوط بمقاطعه (اللي لسه موجودة ولوحاتها في الجدول)
+    const group = savedGroup.filter((id) => {
+      const g = storedClips.find((x) => x.id === id);
+      return !!g?.result && g.result.entries.some((e) => ids.has(e.id));
+    });
+    if (group.length > 0 && ids.size > 0) {
+      tableGroupRef.current = group;
+      return;
+    }
     const c = saved ? storedClips.find((x) => x.id === saved) : undefined;
     if (c?.result && ids.size > 0 && c.result.entries.some((e) => ids.has(e.id))) tableClipIdRef.current = c.id;
     else setTableClip(null);
@@ -2756,7 +2940,7 @@ export default function BatchPage({
     setSharing(true);
     await new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
     try {
-      await onShareSheet(entries);
+      await onShareSheet(entries, { keepOrder: !!tableGroupRef.current });
     } catch (err) {
       const msg = (err as Error)?.message || "تعذّرت المشاركة";
       errorLog.add("التصدير", `المشاركة: ${msg}`);
@@ -2794,12 +2978,14 @@ export default function BatchPage({
     setExportMsg(null);
     // المقطع اللي الجدول بيعرضه **دلوقتي** — تفريغ يبدأ وإحنا بنحفظ مايغيّرش هو اتعلّم على أنهي مقطع
     const exportClipId = tableClipIdRef.current;
+    // 📚 جدول «تفريغ كل المقاطع» ⇒ كل المقاطع اللي لوحاتها فيه
+    const exportGroup = exportClipId ? null : tableGroupRef.current;
     // 🏘️ «اسم الحي» للي لسه فاضي (الخلفية ماخلصتش) — بحد أقصى ٨ث، والباقي بيتصدّر من غيره
     const districted = await fillDistricts(entries, districtRef.current, { timeoutMs: 8000 });
     // 🛣️ «اسم الشارع» للي المربع كان فاضي لحظة نطقها — اللي الخلفية جابته اتحط خلاص، والباقي بحد أقصى ٣ث
     const list = streetBoxRef.current ? await fillStreets(districted, districtRef.current, { timeoutMs: 3000 }) : districted;
     try {
-      const clipKey = exportClipId ?? "restored";
+      const clipKey = exportClipId ?? (exportGroup ? `group-${exportGroup.length}` : "restored");
       const res = await run(list, { sheet: bank.sheet, clipKey });
       const saved = new Set(res.savedEntryIds);
       const left = list.filter((e) => !saved.has(e.id));
@@ -2821,7 +3007,9 @@ export default function BatchPage({
       setEntries(left);
       setEditing(null);
       setConfirmClear(false);
-      await saveTableToClip(left, { exported: saved.size, clipId: exportClipId });
+      let emptied: string[] = [];
+      if (exportGroup) emptied = await saveTableToClips(left, exportGroup, saved);
+      else await saveTableToClip(left, { exported: saved.size, clipId: exportClipId });
       if (left.length === 0) {
         // saveSession بترفض القايمة الفاضية عن قصد ⇒ لازم مسح صريح وإلا ترجع مع أول فتح
         clearSession("batch");
@@ -2833,10 +3021,23 @@ export default function BatchPage({
          */
         if (exportClipId) await deleteClip(exportClipId);
       }
+      /**
+       * 📚 جدول الكل (المالك ١٩ ديسمبر ٢٠٢٦): «لما يصدر للسجلات يجيله سؤال هل تريد مسح المقاطع الصوتيه اللي تم تفريغها
+       * لو داس نعم يتمسحو لو لا يفضلون لحد ما هو يمسحهم يدوي» — المقاطع اللي كل لوحاتها اتحفظت بس.
+       */
+      let groupNote = "";
+      if (exportGroup && emptied.length > 0) {
+        if (window.confirm(deleteAfterExportQuestion(emptied.length))) {
+          await deleteClips(emptied);
+          groupNote = ` — و${emptied.length} مقطع اتمسحوا من الموبايل`;
+        } else {
+          groupNote = " — المقاطع لسه على الموبايل، امسحها بإيدك لما تحب";
+        }
+      }
       setExportMsg(
         res.failed > 0
-          ? `⚠️ اتصدّر ${saved.size} لوحة — ${res.failed} ماتحفظوش وفاضلين في الجدول، دوس «تصدير للسجلات» تاني.`
-          : `✅ اتصدّر ${saved.size} لوحة لـ«داتا التسجيلات» في صفحة السجلات${exportClipId ? " — والتسجيل اتمسح من الموبايل" : ""}.`
+          ? `⚠️ اتصدّر ${saved.size} لوحة — ${res.failed} ماتحفظوش وفاضلين في الجدول، دوس «تصدير للسجلات» تاني.${groupNote}`
+          : `✅ اتصدّر ${saved.size} لوحة لـ«داتا التسجيلات» في صفحة السجلات${exportClipId ? " — والتسجيل اتمسح من الموبايل" : groupNote}.`
       );
     } catch (err) {
       const m = (err as Error)?.message ?? String(err);
@@ -3174,6 +3375,10 @@ export default function BatchPage({
         sharingId={sharingClipId}
         onShow={showClipPlates}
         onDelete={(id) => void deleteClip(id)}
+        onTranscribeMany={(ids) => void transcribeMany(ids)}
+        onDeleteMany={(ids) => void deleteClips(ids)}
+        onShareMany={canShareClip ? (ids) => void shareClips(ids) : undefined}
+        sharingMany={sharingMany}
         showExportState={!!onExportToRecords}
         advanced={advanced}
         transcribing={canStopTranscription(clips)}

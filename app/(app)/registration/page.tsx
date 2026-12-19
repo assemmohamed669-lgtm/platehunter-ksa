@@ -2878,8 +2878,9 @@ export default function RegistrationPage() {
    * (وقت أقدم لوحة = وقت ما سجّل). نفس تنسيق شيت الفرز: بولد + من اليمين لليسار + المتشابهة بلون واحد واضح
    * (`lib/recordingShare.ts`). الموبايل ماقدرش يبني الملوّن ⇒ إكسيل عادي ⇒ CSV (`buildSortBlobBestEffort`).
    */
-  const shareMujammaa = useCallback(async (entries: PlateEntry[]) => {
-    const { rows, rowColors } = recordingShareRows(entries);
+  // 📚 `keepOrder` = جدول «تفريغ كل المقاطع» (١٩ ديسمبر): لوحات مقطع ١ فوق ومقطع ٢ تحتهم — بترتيب الجدول مش بالوقت
+  const shareMujammaa = useCallback(async (entries: PlateEntry[], opts?: { keepOrder?: boolean }) => {
+    const { rows, rowColors } = recordingShareRows(entries, opts);
     const { blob, ext } = await buildSortBlobBestEffort(rows, "تسجيل", rowColors);
     const name = recordingShareName(recordingShareTime(entries) ?? new Date(), ext);
     await shareExcelBlob(blob, name, "تسجيل", { keepName: true });

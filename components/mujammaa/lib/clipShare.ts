@@ -98,3 +98,72 @@ export async function shareClipAudio(blob: Blob, filename: string, title = "تس
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
   return "downloaded";
 }
+
+/**
+ * 📚 «مشاركة الكل» / «مشاركة المحدد» (المالك ١٩ ديسمبر ٢٠٢٦): كل المقاطع في قايمة مشاركة **واحدة** بالترتيب (مقطع ١ الأول).
+ * الموبايل: كل ملف بيتكتب في الكاش (الاسم العربي الأول، ولو رمى غلط ⇒ الاسم الآمن) وبعدين `Share.share({ files })`.
+ * الويب: Web Share بالملفات، ولو مش متاح ⇒ تنزيل كل ملف.
+ */
+export async function shareClipAudios(
+  items: ReadonlyArray<{ blob: Blob; filename: string }>,
+  title = "تسجيل"
+): Promise<"shared" | "cancelled" | "downloaded"> {
+  if (items.length === 0) return "cancelled";
+  const { Capacitor } = await import("@capacitor/core");
+  if (Capacitor.isNativePlatform()) {
+    const { Filesystem, Directory } = await import("@capacitor/filesystem");
+    const { Share } = await import("@capacitor/share");
+    const { toSafeCacheFilename, blobToBase64 } = await import("@/lib/excel");
+    const { writeBlobInChunks } = await import("@/lib/nativeFile");
+    const uris: string[] = [];
+    for (const it of items) {
+      const names = [keptName(it.filename), toSafeCacheFilename(it.filename)];
+      for (let i = 0; i < names.length; i++) {
+        try {
+          uris.push(
+            await writeBlobInChunks(
+              Filesystem as unknown as Parameters<typeof writeBlobInChunks>[0],
+              Directory.Cache,
+              names[i],
+              it.blob,
+              blobToBase64,
+            ),
+          );
+          break;
+        } catch (err) {
+          if (i === names.length - 1) throw err;
+        }
+      }
+    }
+    try {
+      await Share.share({ title, files: uris, dialogTitle: title });
+      return "shared";
+    } catch (err) {
+      const e = err as { name?: string; message?: string };
+      if (e?.name === "AbortError" || /cancel/i.test(e?.message ?? "")) return "cancelled";
+      throw err;
+    }
+  }
+
+  const files = items.map((it) => new File([it.blob], it.filename, { type: it.blob.type }));
+  const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
+  if (nav.canShare?.({ files })) {
+    try {
+      await navigator.share({ files, title });
+      return "shared";
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError") return "cancelled";
+    }
+  }
+  for (const it of items) {
+    const url = URL.createObjectURL(it.blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = it.filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+  return "downloaded";
+}

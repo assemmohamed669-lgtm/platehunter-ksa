@@ -133,7 +133,7 @@ describe("🔌 التوصيل في صفحة التسجيل — السوبر أد
   it("🔴 الزرار بيشارك `entries` (اللي في الجدول) بس — مش كل التسجيلات", () => {
     expect(SECTION).toMatch(/onShareSheet=\{onShareSheet\}/);
     expect(BATCH).toMatch(/\{onShareSheet && \(/);
-    expect(BATCH).toMatch(/await onShareSheet\(entries\)/);
+    expect(BATCH).toMatch(/await onShareSheet\(entries[,)]/);
     expect(BATCH).toContain("مشاركة التسجيل");
   });
 
@@ -141,7 +141,7 @@ describe("🔌 التوصيل في صفحة التسجيل — السوبر أد
     const i = REG.indexOf("const shareMujammaa = useCallback(");
     expect(i).toBeGreaterThan(0);
     const body = REG.slice(i, i + 1400);
-    expect(body).toMatch(/recordingShareRows\(entries\)/);
+    expect(body).toMatch(/recordingShareRows\(entries[,)]/);
     expect(body).toMatch(/buildSortBlobBestEffort\(rows, "تسجيل", rowColors\)/);
     expect(body).toMatch(/recordingShareName\(/);
     expect(body).toMatch(/keepName: true/);
