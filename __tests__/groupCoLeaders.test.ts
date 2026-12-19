@@ -59,7 +59,7 @@ describe("🔴 الأقفال مابتتطبّقش على المسئول الت�
     expect(memberLocks(s, { id: C, team: "أ" })).toEqual(NO_LOCKS);
   });
   it("العضو ⇒ مقفول زي الأول", () => {
-    expect(memberLocks(s, { id: M, team: "أ" })).toEqual({ records: true, sort: true, download: true, edit: true });
+    expect(memberLocks(s, { id: M, team: "أ" })).toEqual({ records: true, sort: true, download: true, edit: true, location: false });
   });
 });
 

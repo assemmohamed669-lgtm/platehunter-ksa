@@ -15,6 +15,7 @@
  * مين يشوفها بيقرّره اللي بيحطها (`DAILY_CERTS_FOR_ALL`).
  */
 import { useEffect, useRef, useState } from "react";
+import { recordsLockedNow } from "@/lib/groupLocks";
 import { FileText, FileSpreadsheet, RefreshCw, Trash2, ChevronDown, Loader2 } from "lucide-react";
 import WantedResultsTable, { type WantedRow } from "@/components/WantedResultsTable";
 import ShareSortButton from "@/components/ShareSortButton";
@@ -278,7 +279,8 @@ export default function DailyCertSort({ variant, isSuper = false }: { variant: V
       dn("start", { certs: certs.length, silent, variant });
       const [sources, fieldEntries, checkSources] = await Promise.all([
         collectCertDataSources(variant, sourceDeps),
-        getAllFieldCheckEntries().catch(() => [] as FieldCheckEntry[]).then(collapseDuplicateChecks),
+        // 🔒 «مايشوفوش سجلاتهم» (مسئول المجموعة) ⇒ الشهايد مابتتطابقش على سجلاته
+        (recordsLockedNow() ? Promise.resolve([] as FieldCheckEntry[]) : getAllFieldCheckEntries().catch(() => [] as FieldCheckEntry[])).then(collapseDuplicateChecks),
         loadAllCheckSources().catch(() => []),
       ]);
       dn("loaded", {

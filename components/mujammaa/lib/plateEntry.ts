@@ -12,6 +12,9 @@
  */
 
 import * as XLSX from "xlsx";
+import { memberSheetBlob } from "@/lib/locationBlob";
+import { locationHiddenNow } from "@/lib/groupLocks";
+import { blockSheetShare } from "@/lib/memberShareGuard";
 import type { ReviewedPlate } from "./plateReview";
 import type { GpsPin } from "./gps";
 import { pinLink } from "./gps";
@@ -647,6 +650,15 @@ export function buildExportRows(
 }
 
 function triggerDownload(blob: Blob, fileName: string) {
+  if (blockSheetShare()) return;   // 🔒 مسئول المجموعة قافل تنزيل الشيتات
+  if (locationHiddenNow()) {       // 🔒📍 «الموقع للمسئولين بس» ⇒ من غير عمود الموقع
+    void memberSheetBlob(blob, fileName, true).then((b) => { if (b) rawTriggerDownload(b, fileName); });
+    return;
+  }
+  rawTriggerDownload(blob, fileName);
+}
+
+function rawTriggerDownload(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

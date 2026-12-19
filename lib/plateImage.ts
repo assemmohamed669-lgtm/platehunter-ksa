@@ -8,6 +8,10 @@
  * واتساب بغضّ النظر عن ثيم التطبيق.
  */
 
+import { blockSheetShare } from "./memberShareGuard";
+import { locationHiddenNow } from "./groupLocks";
+import { isLocationHeader, isLocationValue, stripLocationAoa } from "./locationPrivacy";
+
 export interface PlateImageRow {
   /** اللوحة (تظهر كبيرة وبولد). */
   plate: string;
@@ -165,6 +169,14 @@ function renderChunk(rows: PlateImageRow[], title: string, pageInfo: string): st
  * يرسم كل اللوحات ويرجّع مصفوفة صور (data URLs) — واحدة أو أكتر حسب العدد.
  */
 export function renderPlateImages(opts: PlateImageOptions): string[] {
+  // 🔒📍 «الموقع للمسئولين بس» ⇒ مفيش تفاصيل موقع تحت اللوحة
+  if (locationHiddenNow()) {
+    opts = { ...opts, rows: opts.rows.map((r) => ({
+      ...r,
+      details: r.details.filter(([k, v]) => !isLocationHeader(k) && !isLocationValue(v)),
+      detailsText: r.detailsText ? r.detailsText.split(/\s*[•·|]\s*/).filter((p) => !isLocationValue(p)).join(" • ") : r.detailsText,
+    })) };
+  }
   const perImage = opts.perImage && opts.perImage > 0 ? opts.perImage : 22;
   const chunks: PlateImageRow[][] = [];
   for (let i = 0; i < opts.rows.length; i += perImage) {
@@ -460,6 +472,11 @@ export interface TablePlan {
  * «هيطلعوا في كام صورة» قبل ما يدوس.
  */
 export function planTableImages(opts: TableImageOptions): TablePlan {
+  // 🔒📍 «الموقع للمسئولين بس» ⇒ صورة الجدول من غير عمود الموقع
+  if (locationHiddenNow()) {
+    const t = stripLocationAoa(opts.columns, opts.rows);
+    if (t.changed) opts = { ...opts, columns: t.columns, rows: t.rows };
+  }
   const grid = opts.style === "grid";
   const bold = !grid && opts.bold === true;
   const cellFont = grid ? G_CELL_FONT : bold ? TB_CELL_FONT : T_CELL_FONT;
@@ -648,6 +665,7 @@ function renderGridChunk(
 
 /** ينزّل صورة data URL باسم معيّن (ويب/موبايل عبر رابط تنزيل). */
 export function downloadDataUrl(dataUrl: string, filename: string): void {
+  if (blockSheetShare()) return;   // 🔒 مسئول المجموعة قافل تنزيل الشيتات/صورها
   const a = document.createElement("a");
   a.href = dataUrl;
   a.download = filename;

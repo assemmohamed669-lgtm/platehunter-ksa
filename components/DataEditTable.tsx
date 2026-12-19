@@ -5,6 +5,7 @@
  * المتعلّم للمسح بيبان أحمر متشطّب لحد الحفظ (وفيه «تراجع»). الحالة كلها عند الصفحة (`app/(app)/data-edit`).
  */
 import { MapPin, Undo2, ExternalLink, Loader2 } from "lucide-react";
+import { isLocationHeader } from "@/lib/locationPrivacy";
 import { isGpsHeader, type EditRow } from "@/lib/dataEdit";
 import { gpsCellToLink } from "@/lib/gps";
 
@@ -32,7 +33,7 @@ export default function DataEditTable(p: DataEditTableProps) {
             <th className="border-b border-l border-border px-2 py-2 text-center font-bold">☐</th>
             <th className="border-b border-l border-border px-2 py-2 text-center font-bold whitespace-nowrap">صف</th>
             {p.headers.map((h) => (
-              <th key={h} className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap">{h}</th>
+              <th key={h} data-loc={isLocationHeader(h) ? "" : undefined} className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap">{h}</th>
             ))}
           </tr>
         </thead>
@@ -63,7 +64,7 @@ export default function DataEditTable(p: DataEditTableProps) {
                   const link = gps ? gpsCellToLink(value) : "";
                   const busy = p.locating === `${r.loc}|${h}`;
                   return (
-                    <td key={h} className="border-l border-border px-1 py-1 align-top">
+                    <td key={h} data-loc={isLocationHeader(h) ? "" : undefined} className="border-l border-border px-1 py-1 align-top">
                       <input
                         value={value}
                         disabled={deleted}

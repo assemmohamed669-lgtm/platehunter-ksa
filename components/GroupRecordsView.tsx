@@ -363,7 +363,7 @@ export default function GroupRecordsView({
                       <th className="whitespace-nowrap border-b border-l border-border px-3 py-2 text-right font-bold">الحي-الشارع</th>
                       <th className="whitespace-nowrap border-b border-l border-border px-3 py-2 text-right font-bold">المندوب</th>
                       <th className="whitespace-nowrap border-b border-l border-border px-3 py-2 text-right font-bold">الحالة</th>
-                      <th className="whitespace-nowrap border-b border-l border-border px-3 py-2 text-right font-bold">GPS</th>
+                      <th className="whitespace-nowrap border-b border-l border-border px-3 py-2 text-right font-bold" data-loc>GPS</th>
                       <th className="whitespace-nowrap border-b border-border px-3 py-2 text-right font-bold">التاريخ</th>
                       {canDelete && <th className="whitespace-nowrap border-b border-border px-3 py-2 text-center font-bold">حذف</th>}
                     </tr>
@@ -413,7 +413,7 @@ export default function GroupRecordsView({
                           <td className="whitespace-nowrap border-l border-border px-3 py-2">
                             {r.sub ? <span className="rounded-full bg-brand/15 px-2 py-0.5 text-[0.8em] font-bold text-brand">{r.sub}</span> : <span className="text-muted">—</span>}
                           </td>
-                          <td className="border-l border-border px-3 py-2">
+                          <td data-loc className="border-l border-border px-3 py-2">
                             {r.maps_link
                               ? <a href={r.maps_link} target="_blank" rel="noopener noreferrer" className="flex items-center gap-0.5 whitespace-nowrap text-primary underline"><MapPin size={10} /> خريطة</a>
                               : <span className="text-muted">—</span>}

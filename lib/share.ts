@@ -1,3 +1,4 @@
+import { blockSheetShare, memberShareText } from "./memberShareGuard";
 /**
  * share.ts — share a plate finding (text + photo) to WhatsApp / any app.
  *
@@ -121,6 +122,9 @@ export function trimShareText(
  * يرمي لو الحافظة مش متاحة أو المتصفح رفض.
  */
 export async function copyShareText(text: string): Promise<boolean> {
+  // 🔒 مسئول المجموعة قافل مشاركة الشيتات / الموقع (lib/memberShareGuard.ts)
+  if (blockSheetShare()) return false;
+  text = memberShareText(text);
   try {
     const clip = (navigator as Navigator & { clipboard?: { writeText?: (t: string) => Promise<void> } }).clipboard;
     if (typeof clip?.writeText !== "function") return false;
@@ -199,6 +203,8 @@ function openShareParts(text: string, title: string, mode: SharePartsMode): Prom
  * بيرجّع «parts» لو فتح الأجزاء، وإلا نتيجة النسخ.
  */
 export async function copyForWhatsApp(text: string, title = "نسخ الكل"): Promise<boolean | "parts"> {
+  if (blockSheetShare()) return false;   // 🔒
+  text = memberShareText(text);
   if (openShareParts(text, title, "copy")) return "parts";
   return copyShareText(text);
 }
@@ -207,6 +213,8 @@ export async function shareTextViaChooser(
   rawText: string,
   dialogTitle = "مشاركة عبر",
 ): Promise<ShareOutcome> {
+  if (blockSheetShare()) return "cancelled";   // 🔒 مسئول المجموعة قافل المشاركة
+  rawText = memberShareText(rawText);           // 🔒📍 الموقع للمسئولين بس
   // 🔴 الرسالة الطويلة ⇐ أجزاء تحت حد واتساب (كل أزرار المشاركة النصية بتعدّي من هنا).
   const viaParts = openShareParts(rawText, dialogTitle, "share");
   if (viaParts) return viaParts;
@@ -218,8 +226,9 @@ export async function shareOneText(
   rawText: string,
   dialogTitle = "مشاركة عبر",
 ): Promise<ShareOutcome> {
+  if (blockSheetShare()) return "cancelled";   // 🔒
   // حماية إجبارية لكل أزرار المشاركة النصية في التطبيق.
-  const { text } = trimShareText(rawText);
+  const { text } = trimShareText(memberShareText(rawText));
   // ── Native (Capacitor): قائمة النظام ──────────────────────────────────────
   try {
     const { Capacitor } = await import("@capacitor/core");
@@ -287,6 +296,8 @@ export async function shareImageWithText(
   filename: string,
   title: string
 ): Promise<ShareOutcome> {
+  if (blockSheetShare()) return "cancelled";   // 🔒
+  text = memberShareText(text);
   // ── Native (Capacitor) ──────────────────────────────────────────────────
   try {
     const { Capacitor } = await import("@capacitor/core");
@@ -343,6 +354,8 @@ export async function shareImagesWithText(
   filenames: string[],
   title: string
 ): Promise<ShareOutcome | "unsupported"> {
+  if (blockSheetShare()) return "cancelled";   // 🔒
+  text = memberShareText(text);
   // ── Native (Capacitor) ──────────────────────────────────────────────────
   try {
     const { Capacitor } = await import("@capacitor/core");

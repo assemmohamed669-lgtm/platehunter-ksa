@@ -72,6 +72,10 @@ export async function POST(req: NextRequest) {
   const { data: upd, error } = await supabaseAdmin.from("group_settings")
     .update({ ...patch, updated_at: new Date().toISOString(), updated_by: uid })
     .eq("team", team).select("*").maybeSingle();
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (error) {
+    // 🔒 «الموقع للمسئولين بس» محتاج عمود جديد (docs/sql/group-member-privacy.sql)
+    const msg = /lock_member_location/.test(error.message ?? "") ? "المفتاح ده محتاج خطوة من الإدارة الأول." : error.message;
+    return NextResponse.json({ error: msg }, { status: 400 });
+  }
   return NextResponse.json({ ok: true, settings: leaderView(upd as Record<string, unknown>) });
 }

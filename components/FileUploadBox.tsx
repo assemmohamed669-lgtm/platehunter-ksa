@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import { blockSheetShare } from "@/lib/memberShareGuard";
 import { Upload, FileSpreadsheet, Trash2, Lock, AlertCircle, Download, ExternalLink, Share2 } from "lucide-react";
 import { parseExcelFile, decryptExcelFile, openExcelBlob, type ExcelTable } from "@/lib/excel";
 import { isPasswordErrorMessage } from "@/lib/passwordError";
@@ -206,6 +207,7 @@ export default function FileUploadBox({
 
   function handleDownloadOriginal() {
     if (!parsedFile) return;
+    if (blockSheetShare()) return;   // 🔒 مسئول المجموعة قافل تنزيل الشيتات
     const url = URL.createObjectURL(parsedFile);
     const a = document.createElement("a");
     a.href = url;

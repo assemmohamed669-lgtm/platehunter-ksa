@@ -41,7 +41,7 @@ export default function ChassisResultsBox({ matches }: { matches: ChassisSortMat
               <th className="whitespace-nowrap px-2 py-1.5 text-right font-bold">رقم اللوحة</th>
               <th className="whitespace-nowrap px-2 py-1.5 text-right font-bold">نوع السيارة</th>
               <th className="whitespace-nowrap px-2 py-1.5 text-right font-bold">التاريخ</th>
-              <th className="whitespace-nowrap px-2 py-1.5 text-center font-bold">الموقع</th>
+              <th className="whitespace-nowrap px-2 py-1.5 text-center font-bold" data-loc>الموقع</th>
             </tr>
           </thead>
           <tbody>
@@ -55,7 +55,7 @@ export default function ChassisResultsBox({ matches }: { matches: ChassisSortMat
                   <td className="whitespace-nowrap px-2 py-1.5 font-bold text-ink">{plate || "—"}</td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-ink">{vtype || "—"}</td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-muted">{fmtChassisDate(m.record.checkedAt)}</td>
-                  <td className="px-2 py-1.5 text-center">
+                  <td data-loc className="px-2 py-1.5 text-center">
                     {link ? (
                       <a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex text-primary" aria-label="الموقع"><Navigation size={15} /></a>
                     ) : "—"}

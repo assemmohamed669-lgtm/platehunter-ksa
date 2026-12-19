@@ -154,7 +154,7 @@ export default function PlateTable({
                 {showStreet && <th className="whitespace-nowrap p-2 font-medium">اسم الشارع</th>}
                 {showRecorder && <th className="p-2 font-medium">المسجّل</th>}
                 <th className="p-2 font-medium">ملاحظة</th>
-                <th className="p-2 font-medium">GPS</th>
+                <th className="p-2 font-medium" data-loc>GPS</th>
               </>
             ) : (
               headers.map((h) => (
@@ -244,7 +244,7 @@ export default function PlateTable({
                       <td className="whitespace-nowrap p-2 text-xs">
                         {editableCell(entry, "note", "— ملاحظة")}
                       </td>
-                      <td className="whitespace-nowrap p-2">
+                      <td data-loc className="whitespace-nowrap p-2">
                         {gps ? (
                           <a
                             href={gps}

@@ -14,6 +14,9 @@
  *  - `lock_member_download` العضو مايحمّلش/يشاركش السجلات.
  *  - `lock_member_edit`     العضو مايعدّلش/يمسحش السجلات.
  *  - `finds_leader_only`    لقطة المطلوب بتوصل للمسئول بس (من السيرفر: سياسة `group_finds` + `/api/group-push`).
+ *  - `lock_member_location` 🔒 (٢٠ ديسمبر ٢٠٢٦) الموقع للمسئولين بس — بيتشال من كل شاشة وكل مشاركة عند العضو.
+ * 🔒 (٢٠ ديسمبر ٢٠٢٦) «مايشوفوش سجلاتهم» = كمان مايشاركوهاش ولا ينزّلوها («لا يشوفوها ولا يشاركوها ولا ينزلوها»)،
+ *    و«مايحمّلوش» = مفيش مشاركة أي شيت خالص (داتا/تسجيل/تشييك) — المقاطع الصوتية بس (`lib/memberShareGuard.ts`).
  * المسئول والأدمن والسوبر أدمن مابيتقفلش عليهم حاجة. سجلات العضو **مابتتمسحش** — بتستخبى بس وبتوصل للمسئول.
  * 👥👥 «المسئول» = الأساسي أو أي مسئول تاني (`co_leader_ids` — `lib/groupLeaders.ts`).
  */
@@ -30,12 +33,18 @@ export interface GroupLockSettings {
   lock_member_download?: boolean | null;
   lock_member_edit?: boolean | null;
   finds_leader_only?: boolean | null;
+  /** 🔒 الموقع للمسئولين بس (docs/sql/group-member-privacy.sql). */
+  lock_member_location?: boolean | null;
   /** 🧭 «إدارة مجموعتي»: إشعارات المطلوب لأعضاء المسئول اختارهم (فاضي/null = كل الأعضاء). */
   notify_member_ids?: string[] | null;
 }
 
-export interface MemberLocks { records: boolean; sort: boolean; download: boolean; edit: boolean }
-export const NO_LOCKS: MemberLocks = Object.freeze({ records: false, sort: false, download: false, edit: false }) as MemberLocks;
+export interface MemberLocks {
+  records: boolean; sort: boolean; download: boolean; edit: boolean;
+  /** 🔒 الموقع (GPS / لينك الخريطة) مستخبي عن العضو. */
+  location: boolean;
+}
+export const NO_LOCKS: MemberLocks = Object.freeze({ records: false, sort: false, download: false, edit: false, location: false }) as MemberLocks;
 
 /** الأقفال اللي على المندوب ده. المسئول/الأدمن/السوبر/من غير مجموعة/مجموعة من غير مسئول ⇒ مفيش. */
 export function memberLocks(
@@ -47,8 +56,10 @@ export function memberLocks(
   return {
     records: s.lock_member_records === true,
     sort: s.lock_member_sort === true,
-    download: s.lock_member_download === true,
+    // «مايشوفوش سجلاتهم» = كمان مايشاركوهاش ولا ينزّلوها
+    download: s.lock_member_download === true || s.lock_member_records === true,
     edit: s.lock_member_edit === true,
+    location: s.lock_member_location === true,
   };
 }
 
@@ -57,6 +68,8 @@ const SORT_ROUTES = ["/sorting", "/group-sort", "/wanted", "/data-edit"];
 const RECORDS_ROUTES = ["/list", "/maps", "/group-records", "/backup", "/group-sort"];
 /** تحميل السجلات كلها. */
 const DOWNLOAD_ROUTES = ["/backup"];
+/** صفحات كلها مواقع — بتتقفل مع «الموقع للمسئولين بس». */
+const LOCATION_ROUTES = ["/maps"];
 
 const under = (path: string, roots: string[]) => roots.some((r) => path === r || path.startsWith(`${r}/`));
 
@@ -66,7 +79,13 @@ export function isRouteLockedForMember(pathname: string, locks: MemberLocks): bo
   if (!path) return false;
   return (locks.sort && under(path, SORT_ROUTES))
     || (locks.records && under(path, RECORDS_ROUTES))
-    || (locks.download && under(path, DOWNLOAD_ROUTES));
+    || (locks.download && under(path, DOWNLOAD_ROUTES))
+    || (locks.location && under(path, LOCATION_ROUTES));
+}
+
+/** العضو ممنوع يشارك/ينزّل أي شيت؟ (المقاطع الصوتية مسموحة دايماً) */
+export function sheetShareLocked(locks: MemberLocks): boolean {
+  return locks.download || locks.records;
 }
 
 /** تبويبات صفحة التشييك المقفولة: «السجلات» مع قفل السجلات، و«فرز» (فرز على السجلات) مع قفل الفرز أو السجلات. */
@@ -121,7 +140,10 @@ export function loadCachedLocks(): MemberLocks {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) || "null") as Partial<MemberLocks> | null;
     if (!v) return NO_LOCKS;
-    return { records: v.records === true, sort: v.sort === true, download: v.download === true, edit: v.edit === true };
+    return {
+      records: v.records === true, sort: v.sort === true, download: v.download === true, edit: v.edit === true,
+      location: v.location === true,
+    };
   } catch { return NO_LOCKS; }
 }
 
@@ -132,5 +154,10 @@ export function saveCachedLocks(l: MemberLocks): void {
 /** للأماكن اللي بتقرا السجلات من غير React (الفرز/المطلوب): العضو مقفول عليه السجلات دلوقتي؟ */
 export function recordsLockedNow(): boolean {
   return loadCachedLocks().records;
+}
+
+/** 🔒 الموقع مستخبي عن العضو دلوقتي؟ (للأماكن اللي من غير React — المشاركة وبناء الإكسيل) */
+export function locationHiddenNow(): boolean {
+  return loadCachedLocks().location;
 }
 

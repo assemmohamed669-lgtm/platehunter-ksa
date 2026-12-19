@@ -416,6 +416,20 @@ html.oled .surface-card {
   .luxe-card, .luxe-face, .luxe-details-layer { transition: none !important; }
 }
 
+/* 🔒📍 «الموقع للمسئولين بس» (مسئول المجموعة — lib/locationPrivacy.ts): العضو المقفول عليه مايشوفش أي لينك خرائط
+   ولا الخريطة نفسها في أي صفحة. المسئول عمره ما بيتحطله العلامة. */
+html[data-hide-loc="1"] a[href*="google.com/maps"],
+html[data-hide-loc="1"] a[href*="maps.google."],
+html[data-hide-loc="1"] a[href*="goo.gl/maps"],
+html[data-hide-loc="1"] a[href*="maps.app.goo.gl"],
+html[data-hide-loc="1"] a[href*="maps.apple.com"],
+html[data-hide-loc="1"] a[href*="waze.com"],
+html[data-hide-loc="1"] a[href^="geo:"],
+html[data-hide-loc="1"] [data-loc],
+html[data-hide-loc="1"] .leaflet-container {
+  display: none !important;
+}
+
 /*
  * 🧮 المجمّع (`components/mujammaa`) — كلاسات صفحة المعمل (`plate-voice-lab/client/src/index.css`)
  * بقيمها، **محبوسة جوّه `.mj-root`** ومحطوطة في طبقة components زي المعمل بالظبط: الأدوات

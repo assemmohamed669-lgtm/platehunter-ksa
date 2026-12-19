@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { isLocationHeader } from "@/lib/locationPrivacy";
+import { copyMemberData, blockSheetShare } from "@/lib/memberShareGuard";
 import { Camera, Images, Type, Mic, ChevronDown, X, CheckCircle2, XCircle, Loader2, Trash2, MapPin, AlertTriangle, Download, Share2, Copy, Check, ZoomIn, ZoomOut, CheckSquare, Square, ClipboardCheck, Search, History, Pencil, Navigation, RefreshCw, Wifi, WifiOff, Pause, Play, Barcode, ListFilter, FileText, MapPinOff, Plus, Zap, ZapOff, CalendarDays, FileSpreadsheet } from "lucide-react";
 import VoiceOnlySort from "@/components/VoiceOnlySort";
 import { twinGuardDecision, areTwins } from "@/lib/twinGuard";
@@ -2504,7 +2506,7 @@ export default function InstantCheckPage() {
   }
 
   async function copyHit(hit: CheckHit) {
-    await navigator.clipboard.writeText(formatHitText(hit));
+    if (!(await copyMemberData(formatHitText(hit)))) return;   // 🔒 مسئول المجموعة
     setCopiedHitId(hit.id);
     setTimeout(() => setCopiedHitId(null), 1200);
   }
@@ -3785,6 +3787,7 @@ export default function InstantCheckPage() {
     const text = `*لوحات متشيّكة بالصوت (${rows.length})*\n\n` +
       rows.map((r, i) => `${i + 1}. ${pttRowText(r)}`).join("\n\n──────────\n\n");
     // 📤 القايمة الطويلة بتتقص في واتساب وهي بتتلزق (٤٠٩٦ بايت) ⇒ شاشة الأجزاء بتكمّل.
+    if (blockSheetShare()) return;   // 🔒 (رسالة واحدة بس — مش «المتصفح رفض النسخ» كمان)
     const ok = await copyForWhatsApp(text);
     if (ok === "parts") return;
     alert(ok ? `✅ اتنسخت ${rows.length} لوحة بالتفاصيل الكاملة — الزقها في واتساب.` : "المتصفح رفض النسخ — جرّب المشاركة.");
@@ -5362,7 +5365,7 @@ export default function InstantCheckPage() {
                             <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">اسم الشارع</th>
                             <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">الحي-الشارع</th>
                             <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">ملاحظات</th>
-                            <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">GPS</th>
+                            <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap" data-loc>GPS</th>
                             <th className="border-b border-border px-3 py-2 text-right font-bold whitespace-nowrap">التاريخ</th>
                           </tr>
                         </thead>
@@ -5394,7 +5397,7 @@ export default function InstantCheckPage() {
                               <td className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">{e.row[STREET_KEY] ?? ""}</td>
                               <td className="border-l border-border px-3 py-2 whitespace-nowrap text-muted">{areaOf(e.row)}</td>
                               <td className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">{draftCell(e, "ملاحظات")}</td>
-                              <td className="border-l border-border px-3 py-2">
+                              <td data-loc className="border-l border-border px-3 py-2">
                                 {e.mapsLink ? (
                                   <a href={e.mapsLink} target="_blank" rel="noopener noreferrer" className="flex items-center gap-0.5 text-primary underline whitespace-nowrap"><MapPin size={10} /> خريطة</a>
                                 ) : <span className="text-muted text-[10px] animate-pulse">جاري...</span>}
@@ -6127,9 +6130,9 @@ export default function InstantCheckPage() {
                               <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">الحي-الشارع</th>
                               <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">ملاحظات</th>
                               {dynCols.map((h) => (
-                                <th key={h} className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">{h}</th>
+                                <th key={h} data-loc={isLocationHeader(h) ? "" : undefined} className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">{h}</th>
                               ))}
-                              <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">GPS</th>
+                              <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap" data-loc>GPS</th>
                               <th className="border-b border-border px-3 py-2 text-right font-bold whitespace-nowrap">التاريخ</th>
                             </tr>
                           </thead>
@@ -6179,9 +6182,9 @@ export default function InstantCheckPage() {
                                 <td className="border-l border-border px-3 py-2 whitespace-nowrap text-muted">{areaOf(r.row) || "—"}</td>
                                 <td className="border-l border-border px-3 py-2 whitespace-nowrap text-ink"><EditableCell value={r.notes ?? r.row?.["ملاحظات"] ?? ""} placeholder="ملاحظة…" onSave={(v) => setPttNote(r.id, v)} /></td>
                                 {dynCols.map((h) => (
-                                  <td key={h} className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">{r.row?.[h] || "—"}</td>
+                                  <td key={h} data-loc={isLocationHeader(h) ? "" : undefined} className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">{r.row?.[h] || "—"}</td>
                                 ))}
-                                <td className="border-l border-border px-3 py-2 whitespace-nowrap">
+                                <td data-loc className="border-l border-border px-3 py-2 whitespace-nowrap">
                                   {r.mapsLink ? (
                                     <a href={r.mapsLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-primary underline"><MapPin size={11} /> خريطة</a>
                                   ) : r.gpsError ? (
@@ -6212,9 +6215,9 @@ export default function InstantCheckPage() {
                             <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">الحي-الشارع</th>
                             <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">ملاحظات</th>
                             {dynCols.map((h) => (
-                              <th key={h} className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">{h}</th>
+                              <th key={h} data-loc={isLocationHeader(h) ? "" : undefined} className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">{h}</th>
                             ))}
-                            <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">GPS</th>
+                            <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap" data-loc>GPS</th>
                             <th className="border-b border-border px-3 py-2 text-right font-bold whitespace-nowrap">التاريخ</th>
                           </tr>
                         </thead>
@@ -6284,9 +6287,9 @@ export default function InstantCheckPage() {
                               <td className="border-l border-border px-3 py-2 whitespace-nowrap text-muted">{areaOf(r.row) || "—"}</td>
                               <td className="min-w-[90px] border-l border-border px-3 py-2 whitespace-nowrap text-ink"><EditableCell value={r.notes ?? r.row?.["ملاحظات"] ?? ""} placeholder="ملاحظة…" onSave={(v) => setPttNote(r.id, v)} /></td>
                               {dynCols.map((h) => (
-                                <td key={h} className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">{r.row?.[h] || "—"}</td>
+                                <td key={h} data-loc={isLocationHeader(h) ? "" : undefined} className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">{r.row?.[h] || "—"}</td>
                               ))}
-                              <td className="border-l border-border px-3 py-2">
+                              <td data-loc className="border-l border-border px-3 py-2">
                                 {r.mapsLink ? (
                                   <a href={r.mapsLink} target="_blank" rel="noopener noreferrer" className="flex items-center gap-0.5 text-primary underline whitespace-nowrap">
                                     <MapPin size={10} /> خريطة
@@ -6399,9 +6402,9 @@ export default function InstantCheckPage() {
                           <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">الحي-الشارع</th>
                           <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">ملاحظات</th>
                           {dynCols.map((h) => (
-                            <th key={h} className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">{h}</th>
+                            <th key={h} data-loc={isLocationHeader(h) ? "" : undefined} className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">{h}</th>
                           ))}
-                          <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">GPS</th>
+                          <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap" data-loc>GPS</th>
                           <th className="border-b border-border px-3 py-2 text-right font-bold whitespace-nowrap">التاريخ</th>
                         </tr>
                       </thead>
@@ -6444,11 +6447,11 @@ export default function InstantCheckPage() {
                             <td className="border-l border-border px-3 py-2 whitespace-nowrap text-muted">{areaOf(hit.row) || "—"}</td>
                             <td className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">{hit.row["ملاحظات"] || "—"}</td>
                             {dynCols.map((h) => (
-                              <td key={h} className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">
+                              <td key={h} data-loc={isLocationHeader(h) ? "" : undefined} className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">
                                 {hit.row[h] || "—"}
                               </td>
                             ))}
-                            <td className="border-l border-border px-3 py-2">
+                            <td data-loc className="border-l border-border px-3 py-2">
                               {hit.mapsLink ? (
                                 <a href={hit.mapsLink} target="_blank" rel="noopener noreferrer"
                                   className="flex items-center gap-0.5 text-primary underline whitespace-nowrap">
@@ -6571,7 +6574,7 @@ export default function InstantCheckPage() {
                   <th className="whitespace-nowrap px-2 py-1.5 text-right font-bold">نوع السيارة</th>
                   <th className="whitespace-nowrap px-2 py-1.5 text-right font-bold">الحي-الشارع</th>
                   <th className="whitespace-nowrap px-2 py-1.5 text-right font-bold">ملاحظات</th>
-                  <th className="whitespace-nowrap px-2 py-1.5 text-center font-bold">GPS</th>
+                  <th className="whitespace-nowrap px-2 py-1.5 text-center font-bold" data-loc>GPS</th>
                   <th className="whitespace-nowrap px-2 py-1.5 text-center font-bold">التاريخ</th>
                   <th></th>
                 </tr>
@@ -6596,7 +6599,7 @@ export default function InstantCheckPage() {
                         ? <EditableCell value={r.notes || ""} onSave={(v) => setChassisDraft((d) => d.map((x) => (x.id === r.id ? { ...x, notes: v } : x)))} />
                         : <span className="text-ink">{r.notes || "—"}</span>}
                     </td>
-                    <td className="px-2 py-1.5 text-center">
+                    <td data-loc className="px-2 py-1.5 text-center">
                       {(r.mapsLink || (r.lat != null && r.lng != null)) ? (
                         <a href={r.mapsLink || toMapsLink(r.lat as number, r.lng as number)} target="_blank" rel="noopener noreferrer" className="inline-flex text-primary" aria-label="الموقع"><MapPin size={15} /></a>
                       ) : "—"}
@@ -6764,10 +6767,10 @@ export default function InstantCheckPage() {
                       {mjAreaEdit && <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">اسم الشارع</th>}
                       {showRecorderCol && <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">اسم المسجّل</th>}
                       {dynCols.map((h) => (
-                        <th key={h} className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">{h}</th>
+                        <th key={h} data-loc={isLocationHeader(h) ? "" : undefined} className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">{h}</th>
                       ))}
                       <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">الحالة</th>
-                      <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">GPS</th>
+                      <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap" data-loc>GPS</th>
                       <th className="border-b border-border px-3 py-2 text-right font-bold whitespace-nowrap">التاريخ</th>
                     </tr>
                   </thead>
@@ -6818,12 +6821,12 @@ export default function InstantCheckPage() {
                         {mjAreaEdit && <td className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">{String(e.row?.[STREET_KEY] ?? "") || "—"}</td>}
                         {showRecorderCol && <td className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">{String(e.row?.[RECORDER_KEY] ?? "") || "—"}</td>}
                         {dynCols.map((h) => (
-                          <td key={h} className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">{e.row[h] || "—"}</td>
+                          <td key={h} data-loc={isLocationHeader(h) ? "" : undefined} className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">{e.row[h] || "—"}</td>
                         ))}
                         <td className="border-l border-border px-3 py-2 whitespace-nowrap">
                           <span className="rounded-full bg-brand/15 px-2 py-0.5 text-[11px] font-bold text-brand">{e.method}</span>
                         </td>
-                        <td className="border-l border-border px-3 py-2">
+                        <td data-loc className="border-l border-border px-3 py-2">
                           {e.mapsLink ? (
                             <a href={e.mapsLink} target="_blank" rel="noopener noreferrer"
                               className="flex items-center gap-0.5 text-primary underline whitespace-nowrap">
@@ -7011,14 +7014,14 @@ export default function InstantCheckPage() {
                         {/* 🏘️🛣️ «داتا التسجيلات»: الحي والشارع عمودين بيتعدّلوا (`mjAreaEdit`) — «سجل التشييك» زي ما هو */}
                         {mjAreaEdit
                           ? MJ_AREA_EDIT_COLUMNS.map((k) => (
-                            <th key={k} className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap">{k}</th>
+                            <th key={k} data-loc={isLocationHeader(k) ? "" : undefined} className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap">{k}</th>
                           ))
                           : <th className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap">الحي-الشارع</th>}
                         {shownCols.map((h) => (
-                          <th key={h} className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap">{h}</th>
+                          <th key={h} data-loc={isLocationHeader(h) ? "" : undefined} className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap">{h}</th>
                         ))}
                         <th className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap">الحالة</th>
-                        <th className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap">GPS</th>
+                        <th className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap" data-loc>GPS</th>
                         <th className="border-b border-l border-border px-2 py-2 text-right font-bold whitespace-nowrap">التاريخ</th>
                         <th className="border-b border-border px-2 py-2 text-center font-bold whitespace-nowrap">حذف</th>
                       </tr>
@@ -7054,7 +7057,7 @@ export default function InstantCheckPage() {
                           {/* الحي والشارع بيتعدّلوا في **المسوّدة** زي النوع والملاحظات (بيتحفظوا مع «احفظ التعديلات») */}
                           {mjAreaEdit
                             ? MJ_AREA_EDIT_COLUMNS.map((k) => (
-                              <td key={k} className="border-l border-border p-1 whitespace-nowrap">
+                              <td key={k} data-loc={isLocationHeader(k) ? "" : undefined} className="border-l border-border p-1 whitespace-nowrap">
                                 <input dir="rtl" value={mjAreaEditValue(e.row, k)} readOnly={memberLocks.edit} onChange={(ev) => peUpdateField(e.id, k, ev.target.value)}
                                   placeholder={k === STREET_KEY ? "الشارع…" : "الحي…"}
                                   className="w-28 rounded border border-transparent bg-transparent px-2 py-1 text-ink placeholder:text-muted hover:border-border focus:border-primary focus:bg-surface-2 focus:outline-none" />
@@ -7062,7 +7065,7 @@ export default function InstantCheckPage() {
                             ))
                             : <td className="border-l border-border p-1 whitespace-nowrap text-muted">{areaOf(e.row) || "—"}</td>}
                           {shownCols.map((h) => (
-                            <td key={h} className="border-l border-border p-1 whitespace-nowrap">
+                            <td key={h} data-loc={isLocationHeader(h) ? "" : undefined} className="border-l border-border p-1 whitespace-nowrap">
                               <input dir="rtl" value={e.row[h] ?? ""} readOnly={memberLocks.edit} onChange={(ev) => peUpdateField(e.id, h, ev.target.value)}
                                 className="w-28 rounded border border-transparent bg-transparent px-2 py-1 text-ink hover:border-border focus:border-primary focus:bg-surface-2 focus:outline-none" />
                             </td>
@@ -7070,7 +7073,7 @@ export default function InstantCheckPage() {
                           <td className="border-l border-border p-1 whitespace-nowrap">
                             <span className="rounded-full bg-brand/15 px-2 py-0.5 text-[11px] font-bold text-brand">{e.method}</span>
                           </td>
-                          <td className="border-l border-border p-1 whitespace-nowrap">
+                          <td data-loc className="border-l border-border p-1 whitespace-nowrap">
                             {e.mapsLink ? (
                               <a href={e.mapsLink} target="_blank" rel="noopener noreferrer"
                                 className="flex items-center gap-0.5 text-primary underline whitespace-nowrap">

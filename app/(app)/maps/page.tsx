@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import { copyMemberData } from "@/lib/memberShareGuard";
 import dynamic from "next/dynamic";
 import {
   MapPin, Search, Trash2, Mic, Keyboard, Camera, ShieldAlert,
@@ -233,7 +234,7 @@ export default function MapsPage() {
     return lines.join("\n");
   }
   async function copyMatch(m: Match) {
-    try { await navigator.clipboard.writeText(matchText(m)); } catch { /* ignore */ }
+    try { if (!(await copyMemberData(matchText(m)))) return; } catch { /* ignore */ }
     setCopiedKey(m.key); setTimeout(() => setCopiedKey(null), 1200);
   }
   function shareMatch(m: Match) {

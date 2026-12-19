@@ -7,6 +7,7 @@
  * لكل لوحة + حذف جماعي.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { copyMemberData } from "@/lib/memberShareGuard";
 import { Copy, Check, Share2, Trash2, MapPin, Navigation, CheckSquare, Square, FileText, Loader2 } from "lucide-react";
 import ZoomControl, { zoomFontPx } from "@/components/ZoomControl";
 import { usePinchZoom } from "@/components/usePinchZoom";
@@ -259,7 +260,7 @@ export default function WantedResultsTable({
 
   function toggleSel(id: string) { setSelected((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; }); }
   function toggleAll() { setSelected((p) => (p.size === rows.length ? new Set() : new Set(rows.map((r) => r.id)))); }
-  async function copyRow(r: WantedRow) { try { await navigator.clipboard.writeText(rowShareText(r)); setCopiedId(r.id); setTimeout(() => setCopiedId(null), 1200); } catch { /* no clipboard */ } }
+  async function copyRow(r: WantedRow) { try { if (!(await copyMemberData(rowShareText(r)))) return; setCopiedId(r.id); setTimeout(() => setCopiedId(null), 1200); } catch { /* no clipboard */ } }
   function shareRow(r: WantedRow) { void shareTextViaChooser(rowShareText(r)); }
   function selectedText(): string | null {
     const rs = (nearestShare ? ordered : rows).filter((r) => selected.has(r.id));
@@ -275,7 +276,7 @@ export default function WantedResultsTable({
   async function copySelected() {
     const text = selectedText();
     if (!text) return;
-    try { await navigator.clipboard.writeText(text); setCopiedSel(true); setTimeout(() => setCopiedSel(false), 1500); }
+    try { if (!(await copyMemberData(text))) return; setCopiedSel(true); setTimeout(() => setCopiedSel(false), 1500); }
     catch { alert("تعذّر النسخ — جرّب «واتساب»."); }
   }
 
@@ -320,10 +321,10 @@ export default function WantedResultsTable({
               {!certMode && <th className="border-b border-l border-border px-2 py-2 text-center font-bold">☐</th>}
               <th className="border-b border-l border-border px-2 py-2 text-center font-bold whitespace-nowrap">إجراءات</th>
               <th className={TH}>رقم اللوحة</th>
-              {dataCols.map((label) => <th key={label} className={TH}>{label}</th>)}
+              {dataCols.map((label) => <th key={label} data-loc={label === "GPS" ? "" : undefined} className={TH}>{label}</th>)}
               {/* «شهايد النهارده»: ترتيب المالك (أو اللي المندوب ظهّره/خبّاه) */}
               {certMode && certCols.map((label) => (
-                <th key={label} className={CERT_CENTER.has(label) ? "border-b border-l border-border px-3 py-2 text-center font-bold whitespace-nowrap" : TH}>{label}</th>
+                <th key={label} data-loc={label === "GPS" ? "" : undefined} className={CERT_CENTER.has(label) ? "border-b border-l border-border px-3 py-2 text-center font-bold whitespace-nowrap" : TH}>{label}</th>
               ))}
               {/* عمود «المسافة» يظهر بس لما «الأقرب» مفعّل */}
               {showDist && <th className={TH}>المسافة</th>}
@@ -372,7 +373,7 @@ export default function WantedResultsTable({
                   )}
                   {dataCols.map((label) =>
                     label === "GPS" ? (
-                      <td key={label} className="border-l border-border px-3 py-2">
+                      <td key={label} data-loc className="border-l border-border px-3 py-2">
                         {r.mapsLink
                           ? <a href={r.mapsLink} target="_blank" rel="noopener noreferrer" className="flex items-center gap-0.5 text-primary underline whitespace-nowrap"><MapPin size={10} /> خريطة</a>
                           : "—"}
@@ -384,7 +385,7 @@ export default function WantedResultsTable({
                   {certMode && certCols.map((label) => {
                     if (label === "GPS") {
                       return (
-                        <td key={label} className="border-l border-border px-3 py-2">
+                        <td key={label} data-loc className="border-l border-border px-3 py-2">
                           {r.mapsLink
                             ? <a href={r.mapsLink} target="_blank" rel="noopener noreferrer" className="flex items-center gap-0.5 text-primary underline whitespace-nowrap"><MapPin size={10} /> خريطة</a>
                             : "—"}

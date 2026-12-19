@@ -86,6 +86,12 @@ export async function POST(req: NextRequest) {
   if (clErr && Array.isArray(b.coLeaderIds) && b.coLeaderIds.length) {
     return NextResponse.json({ error: "شغّل ملف docs/sql/group-co-leaders.sql على Supabase الأول." }, { status: 400 });
   }
+  // 🔒 «الموقع للمسئولين بس» (docs/sql/group-member-privacy.sql) — لوحده عشان لو لسه ماتشغّلش باقي الأقفال تتحفظ عادي.
+  const { data: locCur, error: locErr } = await supabaseAdmin
+    .from("group_settings").select("lock_member_location").eq("team", team).maybeSingle();
+  if (locErr && b.lockMemberLocation === true) {
+    return NextResponse.json({ error: "شغّل ملف docs/sql/group-member-privacy.sql على Supabase الأول." }, { status: 400 });
+  }
   const leaderNow = b.leaderId === undefined ? (prev?.leader_id ?? null) : (b.leaderId || null);
   const row = {
     team,
@@ -128,6 +134,11 @@ export async function POST(req: NextRequest) {
       const leader = b.leaderId === undefined ? (prev?.leader_id ?? null) : (b.leaderId || null);
       return [c, want === true && !!leader];
     }))),
+    ...(locErr ? {} : {
+      lock_member_location: (typeof b.lockMemberLocation === "boolean"
+        ? b.lockMemberLocation
+        : ((locCur as { lock_member_location?: boolean } | null)?.lock_member_location ?? false)) && !!leaderNow,
+    }),
     // مش مبعوتين ⇒ زي ما هم (بس من غير المسئول الأساسي، ومن غير مسئول أساسي مفيش تانيين).
     ...(clErr ? {} : {
       co_leader_ids: cleanCoLeaderIds(leaderNow, b.coLeaderIds === undefined

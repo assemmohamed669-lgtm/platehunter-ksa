@@ -14,6 +14,9 @@ import { resolveHyperlinkCells } from "./hyperlink";
 import { trimSheetToData } from "./xlsxRange";
 import { gpsCellToLink } from "./gps";
 import { rtlAlignBlob } from "./rtlExcel";
+import { blockSheetShare, memberShareText } from "./memberShareGuard";
+import { locationHiddenNow } from "./groupLocks";
+import { memberSheetBlob } from "./locationBlob";
 import { writeBlobInChunks, type CacheFs } from "./nativeFile";
 import { readAllSheetsRawStream } from "./xlsxStream";
 import { pickDenseHeaderRow } from "./headerRow";
@@ -1143,6 +1146,16 @@ export function buildSpreadsheetBlob(
 }
 
 export function downloadExcelBlob(blob: Blob, filename: string): void {
+  if (blockSheetShare()) return;   // 🔒 مسئول المجموعة قافل تنزيل/مشاركة الشيتات
+  // 🔒📍 «الموقع للمسئولين بس» ⇒ الملف بينزل من غير عمود الموقع
+  if (locationHiddenNow()) {
+    void memberSheetBlob(blob, filename, true).then((b) => { if (b) rawDownload(b, filename); });
+    return;
+  }
+  rawDownload(blob, filename);
+}
+
+function rawDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -1268,6 +1281,9 @@ export async function openExcelBlob(
   filename: string,
   opts: { focusRow?: number } = {},
 ): Promise<"opened" | "downloaded"> {
+  if (blockSheetShare()) return "opened";   // 🔒 مسئول المجموعة قافل فتح/مشاركة الشيتات (الرسالة ظهرت)
+  const hideLoc = locationHiddenNow();
+  { const b = await memberSheetBlob(blob, filename, hideLoc); if (!b) return "opened"; blob = b; }   // 🔒📍
   // يفتح من اليمين + كل الخلايا محاذاة يمين (و«شيت المراجعة» يفتح عند أول جديد)
   blob = await rtlAlignBlob(blob, filename, opts.focusRow);
   const { Capacitor } = await import("@capacitor/core");
@@ -1289,7 +1305,7 @@ export async function openExcelBlob(
   }
 
   // Web fallback: download normally
-  downloadExcelBlob(blob, filename);
+  rawDownload(blob, filename);   // اتفحص فوق (القفل + الموقع)
   return "downloaded";
 }
 
@@ -1312,6 +1328,9 @@ export async function shareExcelBlob(
   title: string,
   opts: { keepName?: boolean; fallbackName?: string; rtlDone?: boolean } = {},
 ): Promise<void> {
+  if (blockSheetShare()) return;   // 🔒 مسئول المجموعة قافل مشاركة الشيتات
+  const hideLoc = locationHiddenNow();
+  { const b = await memberSheetBlob(blob, filename, hideLoc); if (!b) return; blob = b; }   // 🔒📍
   // يفتح من اليمين + كل الخلايا محاذاة يمين. `rtlDone` = الملف متظبط جوّه نفسه (xlsx «حتة حتة») — فكّه تاني كان
   // هيحمّل الورقة كلها (مئات الميجات) في الذاكرة ويقفل الموبايل.
   if (!opts.rtlDone) blob = await rtlAlignBlob(blob, filename);
@@ -1343,7 +1362,7 @@ export async function shareExcelBlob(
       return;
     } catch { /* user cancelled or not supported */ }
   }
-  downloadExcelBlob(blob, filename);
+  rawDownload(blob, filename);   // اتفحص فوق (القفل + الموقع)
 }
 
 /**
@@ -1503,6 +1522,8 @@ export function buildRowSummaryText(row: Record<string, unknown>): string {
 }
 
 export async function shareOrCopyText(text: string): Promise<"shared" | "copied"> {
+  if (blockSheetShare()) return "shared";   // 🔒 (الرسالة ظهرت)
+  text = memberShareText(text);
   const nav = navigator as any;
   if (nav.share) {
     try {

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { isLocationHeader } from "@/lib/locationPrivacy";
+import { copyMemberData } from "@/lib/memberShareGuard";
 import {
   ListFilter, CheckCircle2, AlertTriangle, Copy, Check, Share2,
   Navigation, ZoomIn, ZoomOut, FileSpreadsheet,
@@ -512,7 +514,7 @@ export default function SortingPage() {
   const [pasteArCopied, setPasteArCopied] = useState(false);
   async function copyPasteArabic() {
     try {
-      await navigator.clipboard.writeText(pasteArabicText);
+      if (!(await copyMemberData(pasteArabicText))) return;
       setPasteArCopied(true);
       setTimeout(() => setPasteArCopied(false), 1500);
     } catch { alert("تعذّر النسخ."); }
@@ -3359,7 +3361,7 @@ export default function SortingPage() {
     void shareTextViaChooser(tashyeekShareText(r));
   }
   async function copyTashyeekRow(r: TashyeekResultRow, i: number) {
-    await navigator.clipboard.writeText(tashyeekShareText(r));
+    if (!(await copyMemberData(tashyeekShareText(r)))) return;
     setTashyeekCopiedIdx(i);
     setTimeout(() => setTashyeekCopiedIdx(null), 1200);
   }
@@ -3717,13 +3719,13 @@ export default function SortingPage() {
     void shareTextViaChooser(text);
   }
   async function copyPasteRow(p: { converted: string; row: Record<string, string> }, i: number) {
-    await navigator.clipboard.writeText(withLocationLink(buildRowSummaryText(buildPasteRowObject(p)), rawGpsOfPaste(p)));
+    if (!(await copyMemberData(withLocationLink(buildRowSummaryText(buildPasteRowObject(p)), rawGpsOfPaste(p))))) return;
     setPasteCopiedIdx(i);
     setTimeout(() => setPasteCopiedIdx(null), 1200);
   }
 
   async function copyPasteRecordRow(p: { converted: string; row: Record<string, string> }, i: number) {
-    await navigator.clipboard.writeText(withLocationLink(buildRowSummaryText(buildPasteRecordRowObject(p)), rawGpsOfPaste(p)));
+    if (!(await copyMemberData(withLocationLink(buildRowSummaryText(buildPasteRecordRowObject(p)), rawGpsOfPaste(p))))) return;
     setPasteRecordCopiedIdx(i);
     setTimeout(() => setPasteRecordCopiedIdx(null), 1200);
   }
@@ -4382,7 +4384,7 @@ export default function SortingPage() {
                     <th className="border-b border-l border-border px-2 py-2 text-center font-bold whitespace-nowrap">إجراءات</th>
                     <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">رقم اللوحة</th>
                     {allResultCols.map((rc) => (
-                      <th key={rc.id} className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">{rc.label}</th>
+                      <th key={rc.id} data-loc={isLocationHeader(rc.label) ? "" : undefined} className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">{rc.label}</th>
                     ))}
                     {nearestActive && <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">المسافة</th>}
                     {nearestActive && <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">الوقت</th>}
@@ -4418,7 +4420,7 @@ export default function SortingPage() {
                             {/* الترقيم بيبدأ من ١ في كل نافذة لوحدها */}
                             <span className="text-[11px] font-bold text-muted">{rowNo + 1}</span>
                             {/* النسخ والمشاركة الاتنين بيطلعوا معاهم لينك موقع السيارة */}
-                            <button onClick={async () => { await navigator.clipboard.writeText(rowShareText(r)); setCopiedIdx(i); setTimeout(() => setCopiedIdx(null), 1200); }} className="text-muted hover:text-primary transition" title="نسخ">
+                            <button onClick={async () => { if (!(await copyMemberData(rowShareText(r)))) return; setCopiedIdx(i); setTimeout(() => setCopiedIdx(null), 1200); }} className="text-muted hover:text-primary transition" title="نسخ">
                               {copiedIdx === i ? <Check size={13} className="text-primary" /> : <Copy size={13} />}
                             </button>
                             <button onClick={() => shareResultRow(r)} className="text-muted hover:text-primary transition" title="واتساب"><Share2 size={13} /></button>
@@ -4437,7 +4439,7 @@ export default function SortingPage() {
                         {allResultCols.map((rc) => {
                           const val = cellValue(rc.source === "data" ? r.dataRow : r.referralRow, rc);
                           return (
-                            <td key={rc.id} className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">
+                            <td key={rc.id} data-loc={isLocationHeader(rc.label) ? "" : undefined} className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">
                               {(() => {
                                 const v = String(val).trim();
                                 const link = gpsCellToLink(v);
@@ -4680,7 +4682,7 @@ export default function SortingPage() {
                     <th className="border-b border-l border-border px-2 py-2 text-center font-bold whitespace-nowrap">إجراءات</th>
                     <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">رقم اللوحة</th>
                     {orderedTashyeekCols.map((c) => (
-                      <th key={c.id} className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">{c.label}</th>
+                      <th key={c.id} data-loc={isLocationHeader(c.label) ? "" : undefined} className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">{c.label}</th>
                     ))}
                     {nearestActive && tashyeekGpsCol && <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">المسافة</th>}
                     {nearestActive && tashyeekGpsCol && <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">الوقت</th>}
@@ -4688,7 +4690,7 @@ export default function SortingPage() {
                         الرابط بيتحلّ بـ`rawGpsOfTashyeek` (نفس اللي مشاركة الواتساب
                         شغّالة بيه من زمان): عمود الموقع في شيت التشييك، وإلا أي
                         عمود خريطة في الصف، وإلا صف الإحالة. */}
-                    <th className="border-b border-l border-border px-2 py-2 text-center font-bold whitespace-nowrap">الموقع</th>
+                    <th className="border-b border-l border-border px-2 py-2 text-center font-bold whitespace-nowrap" data-loc>الموقع</th>
                     <th className="border-b border-l border-border px-2 py-2 text-center font-bold whitespace-nowrap">الحالة</th>
                     <th className="border-b border-border px-2 py-2 text-center font-bold whitespace-nowrap">السجل</th>
                     {certsOn && <th className="border-b border-r border-border px-3 py-2 text-center font-bold whitespace-nowrap">شهايد</th>}
@@ -4725,7 +4727,7 @@ export default function SortingPage() {
                           // من صف الإحالة. وبنسيب الاحتياطي على المصدر التاني.
                           const val = tashCellValue(r, c);
                           return (
-                            <td key={c.id} className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">
+                            <td key={c.id} data-loc={isLocationHeader(c.label) ? "" : undefined} className="border-l border-border px-3 py-2 whitespace-nowrap text-ink">
                               {(() => {
                                 const link = gpsCellToLink(String(val));
                                 return link
@@ -4744,7 +4746,7 @@ export default function SortingPage() {
                         {(() => {
                           const pk = normalizePlate(bankPlateToArabic(String(plate)));
                           return (<>
-                            <td className="border-l border-border px-2 py-2 text-center whitespace-nowrap">
+                            <td data-loc className="border-l border-border px-2 py-2 text-center whitespace-nowrap">
                               {(() => {
                                 const g = rawGpsOfTashyeek(r);
                                 return g ? (
@@ -5019,7 +5021,7 @@ export default function SortingPage() {
                       <th className="border-b border-l border-border px-3 py-1.5 text-right font-bold whitespace-nowrap">رقم اللوحة</th>
                       {nearestActive && <th className="border-b border-l border-border px-3 py-1.5 text-right font-bold whitespace-nowrap">المسافة</th>}
                       {pasteShownCols.map((col) => (
-                        <th key={col} className="border-b border-l border-border px-3 py-1.5 text-right font-bold whitespace-nowrap">
+                        <th key={col} data-loc={isLocationHeader(col) ? "" : undefined} className="border-b border-l border-border px-3 py-1.5 text-right font-bold whitespace-nowrap">
                           {col}
                         </th>
                       ))}
@@ -5082,7 +5084,7 @@ export default function SortingPage() {
                           const v = String(p.row[col] ?? "");
                           const link = gpsCellToLink(v);
                           return (
-                            <td key={col} className="border-l border-border px-3 py-1.5 whitespace-nowrap">
+                            <td key={col} data-loc={isLocationHeader(col) ? "" : undefined} className="border-l border-border px-3 py-1.5 whitespace-nowrap">
                               {link ? (
                                 <a href={labeledGpsLink(link, [p.row], p.converted)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-primary underline">📍 خريطة</a>
                               ) : v.trim() ? (
@@ -5161,7 +5163,7 @@ export default function SortingPage() {
                         <th className="border-b border-l border-border px-2 py-1.5 text-center font-bold whitespace-nowrap">إجراءات</th>
                         <th className="border-b border-l border-border px-3 py-1.5 text-right font-bold whitespace-nowrap">رقم اللوحة</th>
                         {pasteRecordShownCols.map((col) => (
-                          <th key={col} className="border-b border-l border-border px-3 py-1.5 text-right font-bold whitespace-nowrap">
+                          <th key={col} data-loc={isLocationHeader(col) ? "" : undefined} className="border-b border-l border-border px-3 py-1.5 text-right font-bold whitespace-nowrap">
                             {col}
                           </th>
                         ))}
@@ -5199,7 +5201,7 @@ export default function SortingPage() {
                             const v = String(p.row[col] ?? "");
                             const link = gpsCellToLink(v); // ينظّف روابط الاتجاهات/&amp; ويحوّل الإحداثيات
                             return (
-                              <td key={col} className="border-l border-border px-3 py-1.5 whitespace-nowrap">
+                              <td key={col} data-loc={isLocationHeader(col) ? "" : undefined} className="border-l border-border px-3 py-1.5 whitespace-nowrap">
                                 {link ? (
                                   <a href={link} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-primary underline">📍 خريطة</a>
                                 ) : v ? (
