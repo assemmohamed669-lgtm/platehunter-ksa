@@ -1,10 +1,13 @@
 /**
- * 📢 «تشييك البرنامج» (٢٥ أكتوبر ٢٠٢٦) — `lib/appCheck.ts`.
+ * 📤 «مشاركة التشييك» — محمد عفيفي بس، للي هو يختارهم (المالك ١٩ ديسمبر ٢٠٢٦) — `lib/appCheck.ts`.
  *
- * المالك: «لما ادمن عندي يرفعه يظهر عند كل الناس اكن المناديب هيا اللي رفعاه ولو رفعت تحت اي محفظه او تشييك او
- * اكتر زياده بردة ينزل عند كل الناس» · «لو رفع تشييك هو من عندو يشتغل ب تشييكه هو ولو مسح التشييك بتاعه هو يقرأ
- * تلقائي التشييك اللي الادمن رافعو» · «يظهر عند الادمن تحت صفحه التشييك كم واحد قاري عندو التشييك وكم واحد مش شغال
- * بيه». قراراته: لكل المناديب · ملف الأدمن بيستبدل · **آخر رفع يكسب**.
+ * المالك: «عايزين نعمل تعديل بقي عند الادمن محمد عفيفي فقط يبقي فيه ميزة عندة انه يقدر يشارك شيت التشييك اللي بيرفعه
+ * عندو في صفحه التسييك او فويس برو … ويختار من قايمه المستركين مين اللي لما يختار اسمه يظهر عندة التشييك دة ولما يرفع
+ * كذا ملف تشييك يظهر عند الناس اللي هو اختارها دي وكنهم هما اللي رافعين الملفات دي».
+ * قراراته: «ملف المندوب يكسب» · لو اتشال من القايمة/عفيفي مسح ⇒ «تفضل عنده» · القايمة = «كل المشتركين» · عفيفي يشوف
+ * «اللي ظاهر عندة يبقي قدامه علامه صح واللي مش ظاهر علامه خطأ» · و«زر سهمين … يظهر القايمه او يخفيها».
+ *
+ * (كانت «تشييك البرنامج» لكل الناس ٢٥ أكتوبر واتقفلت ٢٦ أكتوبر #512 — الملفات اللي نزلت ساعتها عمرها ما بتتمسح من هنا.)
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
@@ -12,17 +15,21 @@ import { join } from "node:path";
 
 type Rec = { key: string; agentId: string; slot: string; fileName: string; headers: string[]; rows: Record<string, string>[]; uploadedAt: string; fileBlob?: Blob; source?: string; appVersion?: string };
 
+const AFIFI = "5659243d-8298-4e6d-88ef-42571491d162";
+
 const m = vi.hoisted(() => {
   const files = new Map<string, Rec>();
   const objects = new Map<string, Blob>();
   const state = {
     uid: "u-agent" as string | null,
     profile: { role: "agent", is_super: false, email: "agent@x.com" } as Record<string, unknown>,
-    set: null as null | { version: string; files: unknown[]; updated_at: string },
+    set: null as null | { version: string; files: unknown[]; updated_at: string; recipients: string[] },
     setError: null as null | { message: string },
     status: new Map<string, Record<string, unknown>>(),
-    clock: Date.parse("2026-10-25T10:00:00Z"),
-    rpcCalls: [] as unknown[],
+    clock: Date.parse("2026-12-19T10:00:00Z"),
+    rpcCalls: [] as { fn: string; args: Record<string, unknown> }[],
+    people: [] as { id: string; username: string; team: string | null }[],
+    report: [] as Record<string, unknown>[],
   };
   const tables = new Map<string, { headers: string[]; rows: Record<string, string>[] }>();
   return { files, objects, state, tables, notify: vi.fn() };
@@ -51,7 +58,10 @@ vi.mock("@/lib/supabaseClient", () => {
       maybeSingle: async () => {
         if (table !== "app_check_set") return { data: null, error: null };
         if (m.state.setError) return { data: null, error: m.state.setError };
-        return { data: m.state.set, error: null };
+        const s = m.state.set;
+        // 🔒 زي RLS بالظبط: الصف بيرجع للناشر + السوبر أدمن + اللي في القايمة بس
+        const can = !!s && (m.state.uid === AFIFI || m.state.profile.is_super === true || s.recipients.includes(String(m.state.uid)));
+        return { data: can ? s : null, error: null };
       },
       upsert: async (row: Record<string, unknown>) => { m.state.status.set(String(row.agent_id), row); return { error: null }; },
     };
@@ -62,11 +72,20 @@ vi.mock("@/lib/supabaseClient", () => {
       from,
       rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
         m.state.rpcCalls.push({ fn, args });
-        if (fn === "publish_app_check") {
+        if (fn === "publish_check_share") {
+          if (m.state.uid !== AFIFI) return { data: null, error: { message: "not allowed" } };
           const updated_at = new Date(m.state.clock).toISOString();
-          m.state.set = { version: String(args.p_version), files: args.p_files as unknown[], updated_at };
+          m.state.set = { version: String(args.p_version), files: args.p_files as unknown[], updated_at, recipients: m.state.set?.recipients ?? [] };
           return { data: updated_at, error: null };
         }
+        if (fn === "set_check_share_recipients") {
+          if (m.state.uid !== AFIFI) return { data: null, error: { message: "not allowed" } };
+          const ids = [...new Set(args.p_recipients as string[])];
+          m.state.set = m.state.set ? { ...m.state.set, recipients: ids } : { version: "share-start", files: [], updated_at: new Date(m.state.clock).toISOString(), recipients: ids };
+          return { data: ids.length, error: null };
+        }
+        if (fn === "check_share_people") return { data: m.state.people, error: null };
+        if (fn === "check_share_report") return { data: m.state.report, error: null };
         return { data: null, error: null };
       }),
       storage: {
@@ -86,16 +105,18 @@ vi.mock("@/lib/supabaseClient", () => {
 });
 
 import {
-  APP_CHECK_FOR_ALL, APP_CHECK_TEST_EMAILS, APP_CHECK_PUBLISHER_IDS, appCheckMode, canPublishAppCheck, canReceiveAppCheck, planAppCheckSync,
-  slotForIndex, publishAppCheck, syncAppCheck, onUserCheckChanged, __resetAppCheckForTest,
-  APP_CHECK_ENABLED, __setAppCheckEnabledForTest, appCheckForAllActive, canSeeAppCheckReport, startAppCheckSync, getAppCheckState,
+  APP_CHECK_PUBLISHER_IDS, CHECK_SHARE_ENABLED, appCheckMode, canPublishAppCheck, canSeeAppCheckReport, appCheckForAllActive,
+  planCheckShareSync, userChangeDismisses, classifyCheckShareReport, slotForIndex,
+  publishAppCheck, syncAppCheck, onUserCheckChanged, appCheckReceivingNow, setCheckShareRecipients, fetchCheckSharePeople,
+  fetchAppCheckReport, startAppCheckSync, getAppCheckState, refreshAppCheckUi,
+  __resetAppCheckForTest, __setAppCheckEnabledForTest,
 } from "@/lib/appCheck";
 
 const T1 = { headers: ["رقم اللوحة"], rows: [{ "رقم اللوحة": "ابح1234" }, { "رقم اللوحة": "دهل5231" }] };
 const T2 = { headers: ["Plate Number"], rows: [{ "Plate Number": "NKD 5678" }] };
 const T3 = { headers: ["اللوحه"], rows: [{ "اللوحه": "رسي3367" }] };
-m.tables.set("ادمن ١.xlsx", T1);
-m.tables.set("ادمن ٢.xlsx", T2);
+m.tables.set("عفيفي ١.xlsx", T1);
+m.tables.set("عفيفي ٢.xlsx", T2);
 m.tables.set("بتاعي.xlsx", T3);
 
 function put(slot: string, fileName: string, extra: Partial<Rec> = {}) {
@@ -104,202 +125,311 @@ function put(slot: string, fileName: string, extra: Partial<Rec> = {}) {
 }
 const slots = () => [...m.files.values()].sort((a, b) => (a.slot < b.slot ? -1 : 1)).map((r) => `${r.slot}:${r.fileName}:${r.source ?? "own"}`);
 
-const AFIFI = "5659243d-8298-4e6d-88ef-42571491d162";
-/** الناشر الوحيد (المالك ٢٦ أكتوبر: «محمد عفيفي بس ينشر») */
-function asSuper() { m.state.uid = AFIFI; m.state.profile = { role: "admin", is_super: false, email: "afifi@x.com" }; }
+function asAfifi() { m.state.uid = AFIFI; m.state.profile = { role: "admin", is_super: false, email: "afifi@x.com" }; }
 function asOwner() { m.state.uid = "u-super"; m.state.profile = { role: "admin", is_super: true, email: "boss@x.com" }; }
-function asTester() { m.state.uid = "u-tester"; m.state.profile = { role: "agent", is_super: false, email: "Google.Review@qannas-ksa.com " }; }
+function asAgent(uid = "u-agent") { m.state.uid = uid; m.state.profile = { role: "agent", is_super: false, email: `${uid}@x.com` }; }
+
+/** عفيفي يرفع الملفات دي (ويختار القايمة لو اتبعتت)، وبعدين الجهاز يبقى جهاز المندوب `uid` فاضي */
+async function afifiPublishes(names: string[], recipients?: string[], uid = "u-agent") {
+  asAfifi();
+  const mine = new Map(m.files);
+  m.files.clear();
+  __resetAppCheckForTest();
+  if (recipients) await setCheckShareRecipients(recipients);
+  names.forEach((n, i) => put(slotForIndex(i), n));
+  await publishAppCheck();
+  m.files.clear();
+  for (const [k, v] of mine) m.files.set(k, v);
+  __resetAppCheckForTest();
+  asAgent(uid);
+}
 
 beforeEach(() => {
   m.files.clear(); m.objects.clear(); m.notify.mockClear();
   m.state.set = null; m.state.setError = null; m.state.status.clear(); m.state.rpcCalls = [];
-  m.state.clock = Date.parse("2026-10-25T10:00:00Z");
+  m.state.people = []; m.state.report = [];
+  m.state.clock = Date.parse("2026-12-19T10:00:00Z");
+  try { localStorage.clear(); } catch { /* */ }
   __resetAppCheckForTest();
-  // القواعد نفسها بتتقاس والميزة مفتوحة — والحالة الحقيقية (مقفولة) ليها اختبار لوحدها تحت
-  __setAppCheckEnabledForTest(true);
+  __setAppCheckEnabledForTest(null);
 });
 
-describe("🔒 مين ينشر ومين يستقبل", () => {
-  it("السوبر أدمن + أدمن واحد معيّن بس ينشروا (المالك: «مش السوبر ادمن هو اللي هيرفع الملف دة يوميا دة ادمن معايا») — و🟢 **الكل** بيستقبل (المالك ٢٥ أكتوبر: «افتحه للكل»)", () => {
-    expect(APP_CHECK_FOR_ALL).toBe(true);
-    // المالك (٢٦ أكتوبر): رفع ملف لنفسه من حسابه استبدل ملفين محمد عفيفي عند الكل ⇒ «محمد عفيفي بس ينشر»
-    expect(canPublishAppCheck({ isSuper: true, role: "admin" })).toBe(false);
+/* ───────────────────────────── مين ───────────────────────────── */
+
+describe("🔒 محمد عفيفي بس", () => {
+  it("الميزة مفتوحة، وعفيفي بس بينشر — لا السوبر أدمن ولا أي أدمن تاني ولا مندوب", () => {
+    expect(CHECK_SHARE_ENABLED).toBe(true);
+    expect(APP_CHECK_PUBLISHER_IDS).toEqual([AFIFI]);
+    expect(canPublishAppCheck({ uid: AFIFI })).toBe(true);
     expect(canPublishAppCheck({ isSuper: true, uid: "u-super" })).toBe(false);
-    // المالك: «انا عايزها ل ادمن واحد معين» · «وانا» ⇒ السوبر أدمن + محمد عفيفي بس
-    expect(APP_CHECK_PUBLISHER_IDS).toEqual(["5659243d-8298-4e6d-88ef-42571491d162"]);
-    expect(canPublishAppCheck({ isSuper: false, uid: "5659243d-8298-4e6d-88ef-42571491d162" })).toBe(true);
-    expect(canPublishAppCheck({ isSuper: false, uid: "7b4bc404-50e7-46ad-935f-aa65e293d6b8" })).toBe(false);   // أدمن تاني
-    expect(canPublishAppCheck({ isSuper: false, uid: null })).toBe(false);
-    expect(canPublishAppCheck({ isSuper: false, role: "agent" })).toBe(false);
-    expect(canReceiveAppCheck({ isSuper: true })).toBe(true);
-    expect(APP_CHECK_TEST_EMAILS).toContain("google.review@qannas-ksa.com");
-    expect(canReceiveAppCheck({ isSuper: false, email: " Google.Review@Qannas-KSA.com" })).toBe(true);
-    expect(canReceiveAppCheck({ isSuper: false, email: "agent@x.com" })).toBe(true);
-    expect(canReceiveAppCheck({ isSuper: false, email: null })).toBe(true);
+    expect(canPublishAppCheck({ uid: "7b4bc404-50e7-46ad-935f-aa65e293d6b8" })).toBe(false);
+    expect(canPublishAppCheck({ uid: null })).toBe(false);
+    // الكارت: عفيفي + السوبر أدمن (بيتابع بس)
+    expect(canSeeAppCheckReport({ uid: AFIFI })).toBe(true);
+    expect(canSeeAppCheckReport({ isSuper: true, uid: "u-super" })).toBe(true);
+    expect(canSeeAppCheckReport({ uid: "u-agent" })).toBe(false);
+  });
+
+  it("مفيش «للكل» تاني ⇒ ملف المجموعة القديم (teamCheck) شغّال زي ما هو", () => {
+    expect(appCheckForAllActive()).toBe(false);
+  });
+
+  it("🛑 المفتاح مقفول ⇒ محدش بينشر ولا بيستقبل", async () => {
+    __setAppCheckEnabledForTest(false);
+    expect(canPublishAppCheck({ uid: AFIFI })).toBe(false);
+    asAfifi();
+    put("check", "عفيفي ١.xlsx");
+    expect(await onUserCheckChanged()).toBeNull();
+    expect(m.objects.size).toBe(0);
   });
 });
 
-describe("📐 القواعد", () => {
-  const SET = { version: "v2", updatedAt: "2026-10-25T10:00:00Z", files: [{ slot: "check", path: "v2/check", fileName: "a" }, { slot: "check-2", path: "v2/check-2", fileName: "b" }] };
-  it("الخانات متتابعة: check ثم check-2 …", () => {
-    expect([0, 1, 2].map(slotForIndex)).toEqual(["check", "check-2", "check-3"]);
+/* ───────────────────────────── القواعد ───────────────────────────── */
+
+describe("📐 القواعد (نقية)", () => {
+  const SET = { version: "v2", updatedAt: "2026-12-19T10:00:00Z", recipients: ["u-agent"], files: [{ slot: "check", path: "v2/check", fileName: "a" }, { slot: "check-2", path: "v2/check-2", fileName: "b" }] };
+  const app = (v: string, slot = "check") => ({ slot, source: "app", appVersion: v });
+
+  it("مش في القايمة ⇒ ولا حاجة (حتى لو عنده ملفات قديمة من أكتوبر — ماتتلمسش)", () => {
+    expect(planCheckShareSync([], SET, "u-other", null)).toBe("none");
+    expect(planCheckShareSync([app("old-oct")], null, "u-agent", null)).toBe("none");
   });
-  it("الوضع: مفيش ⇒ none · من البرنامج ⇒ app · أي ملف بتاعه ⇒ own", () => {
+
+  it("في القايمة ومفيش عنده حاجة / عنده نسخة قديمة أو ناقصة من عفيفي ⇒ ينزّل", () => {
+    expect(planCheckShareSync([], SET, "u-agent", null)).toBe("apply");
+    expect(planCheckShareSync([app("v1")], SET, "u-agent", null)).toBe("apply");
+    expect(planCheckShareSync([app("v2")], SET, "u-agent", null)).toBe("apply");
+  });
+
+  it("عنده نفس النسخة كاملة ⇒ ولا حاجة", () => {
+    expect(planCheckShareSync([app("v2"), app("v2", "check-2")], SET, "u-agent", null)).toBe("none");
+  });
+
+  it("✋ ملف المندوب يكسب: عنده ملف رفعه بنفسه ⇒ ملف عفيفي مابينزلش (مهما كان أحدث)", () => {
+    expect(planCheckShareSync([{ slot: "check", uploadedAt: "2020-01-01T00:00:00Z" }], SET, "u-agent", null)).toBe("none");
+    expect(planCheckShareSync([app("v1"), { slot: "check-2" }], SET, "u-agent", null)).toBe("none");
+  });
+
+  it("عفيفي مسح كل ملفاته ⇒ اللي نزل عند الناس يفضل عندهم (مافيش مسح خالص)", () => {
+    const empty = { ...SET, version: "v3", files: [] };
+    expect(planCheckShareSync([app("v2")], empty, "u-agent", null)).toBe("none");
+  });
+
+  it("المندوب مسح ملف من ملفات عفيفي ⇒ نفس النسخة مابترجعش (النسخة الجاية بس)", () => {
+    expect(planCheckShareSync([app("v2")], SET, "u-agent", "v2")).toBe("none");
+    expect(planCheckShareSync([app("v2")], { ...SET, version: "v3" }, "u-agent", "v2")).toBe("apply");
+  });
+
+  it("userChangeDismisses: شال ملف من ملفات عفيفي ومعندوش ملف بتاعه ⇒ أيوه · مسح ملفه هو ⇒ لأ (ملف عفيفي يرجع)", () => {
+    expect(userChangeDismisses([app("v2"), app("v2", "check-2")], [app("v2")])).toBe(true);
+    expect(userChangeDismisses([app("v2")], [])).toBe(true);
+    expect(userChangeDismisses([{ slot: "check" }], [])).toBe(false);
+    expect(userChangeDismisses([app("v2")], [{ slot: "check" }, app("v2", "check-2")])).toBe(false);
+    expect(userChangeDismisses(null, [])).toBe(false);
+  });
+
+  it("الوضع: مفيش ⇒ none · من عفيفي ⇒ app · أي ملف بتاعه ⇒ own", () => {
     expect(appCheckMode([])).toBe("none");
-    expect(appCheckMode([{ slot: "check", source: "app", appVersion: "v1" }])).toBe("app");
-    expect(appCheckMode([{ slot: "check", source: "app" }, { slot: "check-2" }])).toBe("own");
-  });
-  it("مفيش حاجة عنده ⇒ ينزّل · عنده نفس النسخة كاملة ⇒ ولا حاجة · نسخة قديمة أو ناقصة ⇒ ينزّل", () => {
-    expect(planAppCheckSync([], SET)).toBe("apply");
-    expect(planAppCheckSync([{ slot: "check", source: "app", appVersion: "v2" }, { slot: "check-2", source: "app", appVersion: "v2" }], SET)).toBe("none");
-    expect(planAppCheckSync([{ slot: "check", source: "app", appVersion: "v1" }], SET)).toBe("apply");
-    expect(planAppCheckSync([{ slot: "check", source: "app", appVersion: "v2" }], SET)).toBe("apply");
-  });
-  it("⏱️ آخر رفع يكسب: ملفه أحدث من نسخة الأدمن ⇒ بتوعه · أقدم ⇒ نسخة الأدمن تستبدله", () => {
-    expect(planAppCheckSync([{ slot: "check", uploadedAt: "2026-10-25T11:00:00Z" }], SET)).toBe("none");
-    expect(planAppCheckSync([{ slot: "check", uploadedAt: "2026-10-25T09:00:00Z" }], SET)).toBe("apply");
-  });
-  it("الأدمن مسح كل ملفاته ⇒ ملفات البرنامج تتشال، وملفات المندوب نفسه ماتتلمسش", () => {
-    const empty = { version: "v3", updatedAt: "2026-10-25T12:00:00Z", files: [] };
-    expect(planAppCheckSync([{ slot: "check", source: "app", appVersion: "v2" }], empty)).toBe("clear");
-    expect(planAppCheckSync([{ slot: "check", source: "app" }], null)).toBe("clear");
-    expect(planAppCheckSync([{ slot: "check" }], empty)).toBe("none");
-    expect(planAppCheckSync([], null)).toBe("none");
+    expect(appCheckMode([app("v1")])).toBe("app");
+    expect(appCheckMode([app("v1"), { slot: "check-2" }])).toBe("own");
   });
 });
 
-describe("📤 النشر (الأدمن رفع)", () => {
-  it("محمد عفيفي: الملفين بيترفعوا، والنسخة بتتسجّل، وملفاته بتتعلّم «من البرنامج» (مايتنزّلوش عنده تاني)", async () => {
-    asSuper();
-    put("check", "ادمن ١.xlsx");
-    put("check-2", "ادمن ٢.xlsx");
+/* ───────────────────────────── عفيفي ───────────────────────────── */
+
+describe("📤 عفيفي بيرفع ويختار", () => {
+  it("الرفع: الملفات بتطلع للسيرفر بمسار إنجليزي + النسخة بتتسجّل (والقايمة زي ما هي) + ملفاته بتتعلّم", async () => {
+    asAfifi();
+    await setCheckShareRecipients(["u-agent", "u-2"]);
+    put("check", "عفيفي ١.xlsx");
+    put("check-2", "عفيفي ٢.xlsx");
     const r = await publishAppCheck();
-    expect(r).toEqual({ ok: true, files: 2 });
-    const call = m.state.rpcCalls.find((c) => (c as { fn: string }).fn === "publish_app_check") as { args: { p_version: string; p_files: { slot: string; fileName: string; path: string; plates: number }[] } };
-    expect(call.args.p_files.map((f) => [f.slot, f.fileName, f.plates])).toEqual([["check", "ادمن ١.xlsx", 2], ["check-2", "ادمن ٢.xlsx", 1]]);
-    for (const f of call.args.p_files) expect(m.objects.has(f.path)).toBe(true);
-    expect(call.args.p_files[0].path).toMatch(/^[a-z0-9-]+\/check$/);   // مسار إنجليزي (التخزين بيرفض العربي)
-    expect(slots()).toEqual(["check:ادمن ١.xlsx:app", "check-2:ادمن ٢.xlsx:app"]);
-    expect([...m.files.values()].every((f) => f.appVersion === call.args.p_version)).toBe(true);
-    expect(await syncAppCheck()).toBe(false);   // عنده نفس النسخة
+    expect(r).toMatchObject({ ok: true, files: 2 });
+    const call = m.state.rpcCalls.find((c) => c.fn === "publish_check_share")!;
+    const files = call.args.p_files as { slot: string; fileName: string; path: string; plates: number }[];
+    expect(files.map((f) => [f.slot, f.fileName, f.plates])).toEqual([["check", "عفيفي ١.xlsx", 2], ["check-2", "عفيفي ٢.xlsx", 1]]);
+    expect(files[0].path).toMatch(/^[a-z0-9-]+\/check$/);
+    for (const f of files) expect(m.objects.has(f.path)).toBe(true);
+    expect(m.state.set!.recipients).toEqual(["u-agent", "u-2"]);
+    expect(slots()).toEqual(["check:عفيفي ١.xlsx:app", "check-2:عفيفي ٢.xlsx:app"]);
+    // الرفع من صفحة التشييك أو Voice PRO بيعدّي من هنا
+    put("check-3", "بتاعي.xlsx");
+    const r2 = await onUserCheckChanged();
+    expect(r2).toMatchObject({ ok: true, files: 3 });
   });
 
-  it("🛑 السوبر أدمن رفع ملف لنفسه ⇒ مابينشرش (بيفضل عنده بس) — بس بيشوف كارت «كام قاري»", async () => {
+  it("اختيار الناس بيتحفظ على السيرفر — والقايمة من «كل المشتركين»", async () => {
+    asAfifi();
+    m.state.people = [{ id: "u-1", username: "أحمد", team: "مجموعه عاصم" }, { id: "u-2", username: "سامي", team: null }];
+    expect((await fetchCheckSharePeople())?.map((p) => p.username)).toEqual(["أحمد", "سامي"]);
+    expect(await setCheckShareRecipients(["u-1", "u-1", "u-2"])).toEqual({ ok: true, count: 2 });
+    expect(m.state.rpcCalls.find((c) => c.fn === "set_check_share_recipients")!.args.p_recipients).toEqual(["u-1", "u-2"]);
+  });
+
+  it("🛑 السوبر أدمن أو أي حد تاني رفع ملف لنفسه ⇒ مابيتبعتش لحد", async () => {
     asOwner();
     put("check", "بتاعي.xlsx");
     expect(await publishAppCheck()).toBeNull();
-    await onUserCheckChanged();
+    expect(await onUserCheckChanged()).toBeNull();
     expect(m.objects.size).toBe(0);
-    expect(m.state.rpcCalls.some((c) => (c as { fn: string }).fn === "publish_app_check")).toBe(false);
-    const { canSeeAppCheckReport } = await import("@/lib/appCheck");
-    expect(canSeeAppCheckReport({ isSuper: true, uid: "u-super" })).toBe(true);
-    expect(canSeeAppCheckReport({ isSuper: false, uid: AFIFI })).toBe(true);
-    expect(canSeeAppCheckReport({ isSuper: false, uid: "u-agent" })).toBe(false);
-  });
-
-  it("مندوب عادي ⇒ مابينشرش ولا بيرفع حاجة", async () => {
-    m.state.uid = "u-agent"; m.state.profile = { role: "agent", is_super: false, email: "agent@x.com" };
-    put("check", "بتاعي.xlsx");
-    expect(await publishAppCheck()).toBeNull();
-    expect(m.objects.size).toBe(0);
+    expect(m.state.rpcCalls.some((c) => c.fn === "publish_check_share")).toBe(false);
+    expect((await setCheckShareRecipients(["u-agent"])).ok).toBe(false);
   });
 });
 
-describe("📥 الاستقبال عند المندوب", () => {
-  async function adminPublishes(names: string[]) {
-    asSuper();
-    m.files.clear();
-    names.forEach((n, i) => put(slotForIndex(i), n));
-    await publishAppCheck();
-    m.files.clear();
-    __resetAppCheckForTest();
-    asTester();
-  }
+/* ───────────────────────────── المندوب ───────────────────────────── */
 
-  it("مفيش عنده حاجة ⇒ الملفين بينزلوا في نفس خانات التشييك كأنه رافعهم + الصفحات بتتبلّغ + حالته «قاري»", async () => {
-    await adminPublishes(["ادمن ١.xlsx", "ادمن ٢.xlsx"]);
+describe("📥 عند اللي عفيفي اختارهم", () => {
+  it("في القايمة ومعندوش حاجة ⇒ الملفات بتنزل في خانات التشييك كأنه رافعها + الصفحات بتتبلّغ + ✓", async () => {
+    await afifiPublishes(["عفيفي ١.xlsx", "عفيفي ٢.xlsx"], ["u-agent"]);
     expect(await syncAppCheck()).toBe(true);
-    expect(slots()).toEqual(["check:ادمن ١.xlsx:app", "check-2:ادمن ٢.xlsx:app"]);
+    expect(slots()).toEqual(["check:عفيفي ١.xlsx:app", "check-2:عفيفي ٢.xlsx:app"]);
     expect(m.files.get("local:check")!.rows).toEqual(T1.rows);
     expect(m.notify).toHaveBeenCalled();
-    expect(m.state.status.get("u-tester")).toMatchObject({ mode: "app", version: m.state.set!.version, files: 2 });
+    expect(m.state.status.get("u-agent")).toMatchObject({ mode: "app", version: m.state.set!.version, files: 2 });
+    expect(getAppCheckState()).toMatchObject({ recipient: true, mode: "app", enabled: true });
   });
 
-  it("رفع ملف بنفسه بعد نسخة الأدمن ⇒ بيشتغل على بتاعه بس (ملفات البرنامج بتتشال) + حالته «بتاعه»", async () => {
-    await adminPublishes(["ادمن ١.xlsx", "ادمن ٢.xlsx"]);
+  it("🚫 مش في القايمة ⇒ ولا حاجة بتنزل، وملفاته (حتى القديمة من أكتوبر) ماتتلمسش، ومابيبعتش حالته", async () => {
+    await afifiPublishes(["عفيفي ١.xlsx"], ["u-agent"], "u-other");
+    put("check", "عفيفي ٢.xlsx", { source: "app", appVersion: "oct-old" });
+    expect(await syncAppCheck()).toBe(false);
+    expect(slots()).toEqual(["check:عفيفي ٢.xlsx:app"]);
+    expect(m.state.status.has("u-other")).toBe(false);
+    expect(getAppCheckState().enabled).toBe(false);
+  });
+
+  it("✋ عنده ملف رفعه بنفسه ⇒ ملف عفيفي مابينزلش · مسح ملفه ⇒ ملف عفيفي ينزل", async () => {
+    asAgent();
+    put("check", "بتاعي.xlsx", { uploadedAt: "2020-01-01T00:00:00Z" });
+    await afifiPublishes(["عفيفي ١.xlsx"], ["u-agent"]);
+    expect(await syncAppCheck()).toBe(false);
+    expect(slots()).toEqual(["check:بتاعي.xlsx:own"]);
+    expect(m.state.status.get("u-agent")).toMatchObject({ mode: "own" });
+    m.files.delete("local:check");
+    await onUserCheckChanged();
+    expect(slots()).toEqual(["check:عفيفي ١.xlsx:app"]);
+  });
+
+  it("رفع ملف بنفسه وهو شغّال على ملفات عفيفي ⇒ بيشتغل على بتاعه بس (ملفات عفيفي بتتشال)", async () => {
+    await afifiPublishes(["عفيفي ١.xlsx", "عفيفي ٢.xlsx"], ["u-agent"]);
     await syncAppCheck();
-    m.state.clock += 60_000;
-    put("check", "بتاعي.xlsx");          // استبدل الأساسي بملفه
+    put("check", "بتاعي.xlsx");
     await onUserCheckChanged();
     expect(slots()).toEqual(["check:بتاعي.xlsx:own"]);
-    expect(m.state.status.get("u-tester")).toMatchObject({ mode: "own" });
-    expect(await syncAppCheck()).toBe(false);      // ملفه أحدث ⇒ مايتلمسش
-    expect(slots()).toEqual(["check:بتاعي.xlsx:own"]);
+    expect(await syncAppCheck()).toBe(false);
   });
 
-  it("مسح ملفه ⇒ تشييك البرنامج بيرجع تلقائي", async () => {
-    await adminPublishes(["ادمن ١.xlsx"]);
-    m.state.clock += 60_000;
-    put("check", "بتاعي.xlsx");
+  it("مسح ملف من ملفات عفيفي ⇒ مابيرجعش تاني · عفيفي رفع جديد ⇒ الجديد ينزل", async () => {
+    await afifiPublishes(["عفيفي ١.xlsx", "عفيفي ٢.xlsx"], ["u-agent"]);
     await syncAppCheck();
-    expect(slots()).toEqual(["check:بتاعي.xlsx:own"]);
-    m.files.delete("local:check");             // مسح
+    await refreshAppCheckUi();
+    m.files.delete("local:check-2");
     await onUserCheckChanged();
-    expect(slots()).toEqual(["check:ادمن ١.xlsx:app"]);
-  });
-
-  it("⏱️ الأدمن رفع تاني بعد ما المندوب رفع لنفسه ⇒ نسخة الأدمن الجديدة تستبدل (آخر رفع يكسب)", async () => {
-    await adminPublishes(["ادمن ١.xlsx"]);
+    expect(slots()).toEqual(["check:عفيفي ١.xlsx:app"]);
+    expect(await syncAppCheck()).toBe(false);
     m.state.clock += 60_000;
-    put("check", "بتاعي.xlsx");
-    m.state.clock += 60_000;
-    const mine = new Map(m.files);
-    await adminPublishes(["ادمن ٢.xlsx"]);
-    for (const [k, v] of mine) m.files.set(k, v);
+    await afifiPublishes(["عفيفي ٢.xlsx"]);
     expect(await syncAppCheck()).toBe(true);
-    expect(slots()).toEqual(["check:ادمن ٢.xlsx:app"]);
+    expect(slots()).toEqual(["check:عفيفي ٢.xlsx:app"]);
   });
 
-  it("الأدمن مسح كل ملفاته ⇒ بتتشال عند المندوب", async () => {
-    await adminPublishes(["ادمن ١.xlsx", "ادمن ٢.xlsx"]);
+  it("عفيفي شاله من القايمة ⇒ الملفات اللي نزلت عنده بتفضل", async () => {
+    await afifiPublishes(["عفيفي ١.xlsx"], ["u-agent"]);
     await syncAppCheck();
-    m.state.clock += 60_000;
-    m.state.set = { version: "v-empty", files: [], updated_at: new Date(m.state.clock).toISOString() };
-    expect(await syncAppCheck()).toBe(true);
-    expect(slots()).toEqual([]);
+    asAfifi(); __resetAppCheckForTest();
+    expect(await setCheckShareRecipients(["u-2"])).toEqual({ ok: true, count: 1 });
+    asAgent(); __resetAppCheckForTest();
+    expect(m.state.set!.recipients).toEqual(["u-2"]);
+    expect(await syncAppCheck()).toBe(false);
+    expect(slots()).toEqual(["check:عفيفي ١.xlsx:app"]);
   });
 
-  it("🛡️ السيرفر مش بيرد ⇒ ولا حاجة بتتمسح · ملف مابيتقريش ⇒ مابيستبدلش اللي عنده", async () => {
-    await adminPublishes(["ادمن ١.xlsx"]);
+  it("عفيفي مسح ملفاته ⇒ اللي نزل عنده بيفضل", async () => {
+    await afifiPublishes(["عفيفي ١.xlsx"], ["u-agent"]);
+    await syncAppCheck();
+    await afifiPublishes([]);
+    expect(m.state.set!.files).toEqual([]);
+    expect(await syncAppCheck()).toBe(false);
+    expect(slots()).toEqual(["check:عفيفي ١.xlsx:app"]);
+  });
+
+  it("اختاره بعد ما رفع ⇒ الملفات الموجودة بتنزل عنده من غير رفع تاني", async () => {
+    await afifiPublishes(["عفيفي ١.xlsx"], []);
+    expect(await syncAppCheck()).toBe(false);
+    asAfifi(); __resetAppCheckForTest();
+    expect(await setCheckShareRecipients(["u-agent"])).toEqual({ ok: true, count: 1 });
+    asAgent(); __resetAppCheckForTest();
+    expect(await syncAppCheck()).toBe(true);
+    expect(slots()).toEqual(["check:عفيفي ١.xlsx:app"]);
+  });
+
+  it("🛡️ السيرفر مش بيرد ⇒ ولا حاجة · ملف مابيتقريش ⇒ مابيستبدلش اللي عنده", async () => {
+    await afifiPublishes(["عفيفي ١.xlsx"], ["u-agent"]);
     await syncAppCheck();
     m.state.setError = { message: "offline" };
     expect(await syncAppCheck()).toBe(false);
-    expect(slots()).toEqual(["check:ادمن ١.xlsx:app"]);
+    expect(slots()).toEqual(["check:عفيفي ١.xlsx:app"]);
     m.state.setError = null;
-    m.tables.delete("ادمن ٢.xlsx");
-    await adminPublishes(["ادمن ١.xlsx"]);
-    m.state.set!.files = [{ slot: "check", path: "x/check", fileName: "ادمن ٢.xlsx" }];
+    m.state.set!.files = [{ slot: "check", path: "x/check", fileName: "مكسور.xlsx" }];
     m.state.set!.version = "broken";
     m.objects.set("x/check", new Blob(["?"]));
-    put("check", "ادمن ١.xlsx", { source: "app", appVersion: "old" });
     expect(await syncAppCheck()).toBe(false);
-    expect(slots()).toEqual(["check:ادمن ١.xlsx:app"]);
-    m.tables.set("ادمن ٢.xlsx", T2);
+    expect(slots()).toEqual(["check:عفيفي ١.xlsx:app"]);
   });
 
-  it("🟢 للكل: أي مندوب ملفه أقدم من النشر ⇒ بيتبدّل · رفع بعد النشر ⇒ مابيتلمسش", async () => {
-    await adminPublishes(["ادمن ١.xlsx"]);
-    m.state.uid = "u-agent"; m.state.profile = { role: "agent", is_super: false, email: "agent@x.com" };
-    __resetAppCheckForTest();
-    put("check", "بتاعي.xlsx", { uploadedAt: "2026-01-01T00:00:00Z" });
-    expect(await syncAppCheck()).toBe(true);
-    expect(slots()).toEqual(["check:ادمن ١.xlsx:app"]);
+  it("ملف المجموعة القديم: بيسكت بس عند اللي شغّال على ملفات عفيفي — عنده ملف بتاعه (أو مش في القايمة) ⇒ زي ما هو", async () => {
+    await afifiPublishes(["عفيفي ١.xlsx"], ["u-agent"]);
+    expect(await appCheckReceivingNow()).toBe(true);
+    put("check", "بتاعي.xlsx");
+    expect(await appCheckReceivingNow()).toBe(false);
     m.files.clear();
-    put("check", "بتاعي.xlsx", { uploadedAt: "2099-01-01T00:00:00Z" });
-    expect(await syncAppCheck()).toBe(false);
-    expect(slots()).toEqual(["check:بتاعي.xlsx:own"]);
+    asAgent("u-other");
+    __resetAppCheckForTest();
+    expect(await appCheckReceivingNow()).toBe(false);
+    asAfifi();
+    __resetAppCheckForTest();
+    expect(await appCheckReceivingNow()).toBe(false);
   });
 });
+
+/* ───────────────────────────── الكارت ───────────────────────────── */
+
+describe("✓/✗ قدام كل اسم في كارت عفيفي", () => {
+  const set = { version: "v9", updatedAt: "2026-12-19T10:00:00Z", recipients: [], files: [{ slot: "check", path: "v9/check", fileName: "a" }, { slot: "check-2", path: "v9/check-2", fileName: "b" }] };
+  const row = (agent_id: string, mode: string | null, version: string | null, files: number | null = 2) =>
+    ({ agent_id, username: agent_id, mode, version, files, updated_at: null, last_seen: null });
+
+  it("✓ = آخر نسخة كاملة عنده · ✗ بالسبب: ملفه هو · نسخة قديمة · مسح ملف · مسحهم · مافتحش البرنامج", () => {
+    const r = classifyCheckShareReport(
+      [row("a", "app", "v9"), row("b", "own", null), row("c", "app", "v8"), row("d", "app", "v9", 1), row("e", "none", null), row("f", null, null)],
+      set,
+    );
+    expect(r.map((x) => [x.row.agent_id, x.ok])).toEqual([["a", true], ["b", false], ["c", false], ["d", false], ["e", false], ["f", false]]);
+    const why = Object.fromEntries(r.map((x) => [x.row.agent_id, x.reason]));
+    expect(why.b).toMatch(/رفعه بنفسه/);
+    expect(why.c).toMatch(/لسه/);
+    expect(why.d).toMatch(/مسح/);
+    expect(why.e).toMatch(/مسح/);
+    expect(why.f).toMatch(/مافتحش/);
+  });
+
+  it("لسه مفيش ملف مرفوع ⇒ كله ✗", () => {
+    const r = classifyCheckShareReport([row("a", "app", "v9")], { ...set, files: [] });
+    expect(r[0].ok).toBe(false);
+  });
+
+  it("التقرير من السيرفر (اللي في القايمة بس)", async () => {
+    await afifiPublishes(["عفيفي ١.xlsx"], ["u-agent"]);
+    asAfifi();
+    m.state.report = [row("u-agent", "app", m.state.set!.version, 1)];
+    const rep = await fetchAppCheckReport();
+    expect(rep?.rows.map((x) => x.ok)).toEqual([true]);
+    expect(rep?.set?.recipients).toEqual(["u-agent"]);
+  });
+});
+
+/* ───────────────────────────── التوصيل ───────────────────────────── */
 
 describe("🔌 التوصيل", () => {
   const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8").replace(/\r\n/g, "\n");
@@ -308,95 +438,74 @@ describe("🔌 التوصيل", () => {
     expect(read("app/(app)/layout.tsx")).toMatch(/startAppCheckSync\(userId\);/);
   });
 
-  it("كل مكان المستخدم بيرفع/يمسح فيه ملف تشييك بإيده بيبلّغ (الأدمن ينشر · المندوب بتاعه/يرجع للبرنامج)", () => {
-    const ops = read("lib/checkFileOps.ts");
-    expect(ops.match(/void onUserCheckChanged\(\)/g)?.length).toBe(2);
-    const ic = read("app/(app)/instant-check/page.tsx");
-    expect(ic.match(/void onUserCheckChanged\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(4);
-    const vp = read("app/(app)/registration-v2/page.tsx");
-    expect(vp.match(/void onUserCheckChanged\(\)/g)?.length).toBe(2);
+  it("الرفع/المسح بالإيد في التشييك وVoice PRO والتسجيل وواتساب بيبلّغ", () => {
+    expect(read("lib/checkFileOps.ts").match(/void onUserCheckChanged\(\)/g)?.length).toBe(2);
+    expect(read("app/(app)/instant-check/page.tsx").match(/void onUserCheckChanged\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(4);
+    expect(read("app/(app)/registration-v2/page.tsx").match(/void onUserCheckChanged\(\)/g)?.length).toBe(2);
     expect(read("components/IncomingExcelHandler.tsx")).toMatch(/void onUserCheckChanged\(\)/);
   });
 
-  it("صفحة التشييك بتعيد قراية الملفات الإضافية لما تشييك البرنامج ينزل", () => {
-    expect(read("app/(app)/instant-check/page.tsx")).toMatch(/if \(!slot \|\| slot === "check"\) loadCheck\(\);\s*if \(detail\?\.all\) void loadExtraChecks\(\);/);
-  });
-
-  it("ملف المجموعة القديم مابيتخانقش مع تشييك البرنامج", () => {
-    const tc = read("lib/teamCheck.ts");
-    expect(tc).toMatch(/if \(await appCheckReceivingNow\(\)\) return false;/);
-    expect(tc).toMatch(/if \(appCheckForAllActive\(\)\) return null;/);
-  });
-
-  it("المندوب بيشوف «شغّال على تشييك البرنامج» والأدمن بيشوف كام قاري تحت صفحة التشييك", () => {
+  it("الكارت تحت صفحة التشييك والعلامة في التشييك وVoice PRO", () => {
     const ic = read("app/(app)/instant-check/page.tsx");
     expect(ic).toMatch(/<AppCheckBadge \/>/);
     expect(ic).toMatch(/<AppCheckReportCard \/>/);
     expect(read("app/(app)/registration-v2/page.tsx")).toMatch(/<AppCheckBadge \/>/);
   });
 
-  it("SQL: صف النسخة + الحالة + المخزن + الصلاحيات + الإشعار الفوري", () => {
-    const s = read("docs/sql/app-check.sql");
+  it("ملف المجموعة القديم مابيتخانقش", () => {
+    const tc = read("lib/teamCheck.ts");
+    expect(tc).toMatch(/if \(await appCheckReceivingNow\(\)\) return false;/);
+    expect(tc).toMatch(/if \(appCheckForAllActive\(\)\) return null;/);
+  });
+
+  it("الكارت: ✓/✗ + زرار السهمين (اظهر/اخفي القايمة) + اختيار الناس لعفيفي بس", () => {
+    const c = read("components/AppCheckReportCard.tsx");
+    expect(c).toMatch(/ChevronDown/);
+    expect(c).toMatch(/ChevronUp/);
+    expect(c).toMatch(/aria-expanded=\{listOpen\}/);
+    expect(c).toMatch(/LIST_OPEN_KEY/);
+    expect(c).toMatch(/s\.publisher && \(/);
+    expect(c).toMatch(/setCheckShareRecipients\(/);
+    expect(c).toMatch(/fetchCheckSharePeople\(/);
+  });
+
+  it("SQL: القايمة + الناشر عفيفي بس + RLS للي في القايمة + المخزن + الدوال", () => {
+    const s = read("docs/sql/check-share.sql");
     for (const x of [
-      "create table if not exists public.app_check_set",
-      "create table if not exists public.app_check_status",
-      "create or replace function public.app_check_is_admin()",
-      "create or replace function public.publish_app_check(",
-      "create or replace function public.app_check_report()",
-      "values ('app-check', 'app-check', false)",
-      "alter publication supabase_realtime add table public.app_check_set",
-      "grant select on public.app_check_set to authenticated",
-      "grant select, insert, update on public.app_check_status to authenticated",
+      "add column recipients uuid[] not null default '{}'",
+      `'${AFIFI}'::uuid`,
+      "create or replace function public.publish_check_share(",
+      "create or replace function public.set_check_share_recipients(",
+      "create or replace function public.check_share_people()",
+      "create or replace function public.check_share_report()",
+      "create policy \"check share readers\" on public.app_check_set",
+      "create policy \"check share reads files\" on storage.objects",
+      "create policy \"check share publisher uploads\" on storage.objects",
+      "grant execute on function public.publish_check_share(text, jsonb) to authenticated",
     ]) expect(s).toContain(x);
+    // النشر القديم (أي أدمن، لكل الناس) اتقفل
+    expect(s).toMatch(/create or replace function public\.publish_app_check\([\s\S]*?raise exception 'closed'/);
+    // مابيمسحش ملفات حد ومابيعدّلش جداول تانية
+    expect(s).not.toMatch(/delete from public\./i);
   });
 });
 
-describe("🧮 كارت الأدمن: كام قاري وكام لأ", () => {
-  it("قاري = آخر نسخة · بتاعه = رفع لنفسه · مش شغّال = نسخة قديمة/مافتحش/مفيش", async () => {
-    const { classifyAppCheckReport } = await import("@/lib/appCheck");
-    const set = { version: "v9", updatedAt: "2026-10-25T10:00:00Z", files: [{ slot: "check", path: "v9/check", fileName: "a" }] };
-    const row = (agent_id: string, mode: string | null, version: string | null) => ({ agent_id, username: agent_id, mode, version, files: 1, updated_at: null, last_seen: null });
-    const r = classifyAppCheckReport([row("a", "app", "v9"), row("b", "app", "v8"), row("c", "own", null), row("d", null, null), row("e", "none", null)], set);
-    expect(r.reading.map((x) => x.agent_id)).toEqual(["a"]);
-    expect(r.own.map((x) => x.agent_id)).toEqual(["c"]);
-    expect(r.notReading.map((x) => x.agent_id)).toEqual(["b", "d", "e"]);
-  });
-
-  it("مسح ملف إضافي بيحافظ على أصل الملفات اللي بعده (من البرنامج ولا بتاعه) ووقت رفعها", () => {
-    const ic = readFileSync(join(__dirname, "..", "app", "(app)", "instant-check", "page.tsx"), "utf8").replace(/\r\n/g, "\n");
-    expect(ic).toMatch(/const orig = origRecs\.get\(kept\[i\]\?\.id \?\? -1\) \?\? null;\s*await saveUploadedFile\(\{\s*\.\.\.\(orig \?\? \{\}\),/);
-    expect(ic).toMatch(/uploadedAt: orig\?\.uploadedAt \?\? new Date\(\)\.toISOString\(\), fileBlob: e\.file,/);
-  });
-});
-
-describe("⛔ الميزة مقفولة (المالك ٢٦ أكتوبر: «اقفل الميزة دي خالص خليها زي الاول كل واحد يرفع تشييكه بأيدة»)", () => {
-  it("محدش بينشر (ولا محمد عفيفي) ولا بيستقبل ولا بيشوف الكارت — وملف المجموعة القديم راجع", () => {
-    __setAppCheckEnabledForTest(null);
-    expect(APP_CHECK_ENABLED).toBe(false);
-    expect(canPublishAppCheck({ uid: "5659243d-8298-4e6d-88ef-42571491d162" })).toBe(false);
-    expect(canReceiveAppCheck({ isSuper: true, email: "google.review@qannas-ksa.com" })).toBe(false);
-    expect(canSeeAppCheckReport({ isSuper: true })).toBe(false);
-    expect(appCheckForAllActive()).toBe(false);
-  });
-
-  it("محمد عفيفي رفع ⇒ عنده هو بس (مفيش رفع للسيرفر) · مندوب عنده ملف ⇒ ماحدش بيلمسه · مفيش علامة ولا realtime", async () => {
-    __setAppCheckEnabledForTest(null);
-    m.state.uid = "5659243d-8298-4e6d-88ef-42571491d162"; m.state.profile = { role: "admin", is_super: false, email: "afifi@x.com" };
-    put("check", "ادمن ١.xlsx");
-    expect(await onUserCheckChanged()).toBeNull();
-    expect(await publishAppCheck()).toBeNull();
-    expect(m.objects.size).toBe(0);
-    expect(m.state.rpcCalls.length).toBe(0);
-    __resetAppCheckForTest(); __setAppCheckEnabledForTest(null);
-    m.state.set = { version: "v-old", files: [{ slot: "check", path: "v-old/check", fileName: "ادمن ٢.xlsx" }], updated_at: "2099-01-01T00:00:00Z" };
-    m.state.uid = "u-agent"; m.state.profile = { role: "agent", is_super: false, email: "agent@x.com" };
-    m.files.clear(); put("check", "بتاعي.xlsx", { uploadedAt: "2026-01-01T00:00:00Z" });
-    expect(await syncAppCheck()).toBe(false);
-    expect(slots()).toEqual(["check:بتاعي.xlsx:own"]);
-    expect(m.state.status.size).toBe(0);
-    const stop = startAppCheckSync("u-agent");
+describe("🖥️ البداية", () => {
+  it("عفيفي ⇒ الشاشة «بيرفع» من غير مزامنة · المندوب اللي مش في القايمة ⇒ مفيش علامة", async () => {
+    asAfifi();
+    await setCheckShareRecipients(["u-1", "u-2"]);
+    __resetAppCheckForTest();
+    const stop = startAppCheckSync(AFIFI);
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(getAppCheckState()).toMatchObject({ enabled: true, publisher: true, reporter: true });
+    stop();
+    asAgent("u-nobody");
+    __resetAppCheckForTest();
+    const stop2 = startAppCheckSync("u-nobody");
+    await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
     expect(getAppCheckState().enabled).toBe(false);
-    stop();
+    stop2();
   });
 });
