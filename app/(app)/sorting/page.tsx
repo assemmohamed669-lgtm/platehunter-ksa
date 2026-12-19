@@ -28,6 +28,7 @@ import { playSortBeep } from "@/lib/sortBeep";
 import { withLocationLink, buildSelectedShareText, pickMapsLink, pickRowCoords } from "@/lib/shareLocation";
 import { matchesPreferred, guessDefaultColumns, isMandatory } from "@/lib/sortingCols";
 import { resolveMergedResultColumns, joinDupValues, isHiddenTashyeekCol, defaultDataCols, recordDateOf, hasDateColumn, RECORD_DATE_LABEL, type ResultColumnSource, type MergedResultColumn } from "@/lib/resultColumns";
+import { headerKey, rowCell, colsByLabels, isUsedHeader } from "@/lib/resultColumnPick";
 import { loadColumnOrder, saveColumnOrder, orderedLabels, toggleColumn, loadOrderMode, saveOrderMode, type OrderMode } from "@/lib/columnOrder";
 import { AREA_COLUMN } from "@/lib/fieldCheckView";
 import { recordAreaRow, withRecordAreaColumn, addColumnOnce, RECORD_AREA_RESULT_LABEL } from "@/lib/recordArea";
@@ -1317,7 +1318,8 @@ export default function SortingPage() {
       if (!er.table) continue;
       for (const h of extraColsSel[er.id] ?? []) picked.add(h);
     }
-    return [...picked].filter((h) => !usedRef.has(h))
+    const refKeys = new Set<string>();   // «نوع السيارة » و«نوع السيارة» = عمود واحد (`lib/resultColumnPick.ts`)
+    return [...picked].filter((h) => !isUsedHeader(usedRef, h) && !refKeys.has(headerKey(h)) && (refKeys.add(headerKey(h)), true))
       .map((col, i) => ({ id: `xref-${i}`, key: `xref-${col}`, label: col, source: "referral" as const, sourceCol: col, sourceCols: [col] }));
   }, [referralExtraCols, extraReferrals, extraColsSel, resultCols]);
 
@@ -1341,7 +1343,10 @@ export default function SortingPage() {
     if (recordsLinked && tashyeekTable && tashyeekPlateCol) {
       for (const h of tashyeekTable.headers) if (h && h !== tashyeekPlateCol) picked.add(h);
     }
-    return [...picked].filter((h) => !usedData.has(h))
+    // 📝 عمود متستخدم بمسافة زيادة («نوع السيارة ») = نفس «نوع السيارة» في ملف داتا تاني ⇒ مايتضافش عمود تاني يشيله، وملفين
+    //    كل واحد بشكل ⇒ عمود واحد (المالك ١٩ ديسمبر ٢٠٢٦ — `lib/resultColumnPick.ts`).
+    const dataKeys = new Set<string>();
+    return [...picked].filter((h) => !isUsedHeader(usedData, h) && !dataKeys.has(headerKey(h)) && (dataKeys.add(headerKey(h)), true))
       .map((col, i) => ({ id: `xdata-${i}`, key: `xdata-${col}`, label: col, source: "data" as const, sourceCol: col, sourceCols: [col] }));
   }, [dataTable, resultCols, effectiveDataPlateCol, outputCols, extraData, extraColsSel, recordsLinked, tashyeekTable, tashyeekPlateCol]);
 
@@ -1447,13 +1452,13 @@ export default function SortingPage() {
   // **كل** أعمدة شيت الداتا/الإحالة الخام اللي مش ضمن الأعمدة المفيدة فوق — عشان
   // المندوب يقدر يختار **أي عمود في ملفه** من قائمة الترتيب (مش المفيدة بس).
   const rawExtraCols = useMemo<MergedResultColumn[]>(() => {
-    const have = new Set(allResultColsRaw.map((c) => c.label));
+    const have = new Set(allResultColsRaw.map((c) => headerKey(c.label)));
     const out: MergedResultColumn[] = [];
     const addFrom = (headers: string[] | undefined, plateCol: string | null | undefined, source: "data" | "referral") => {
       if (!headers) return;
       for (const h of headers) {
-        if (!h || h === plateCol || have.has(h)) continue;
-        have.add(h);
+        if (!h || h === plateCol || have.has(headerKey(h))) continue;
+        have.add(headerKey(h));
         out.push({ id: `raw-${source}-${h}`, key: `raw-${h}`, label: h, source, sourceCol: h, sourceCols: [h] });
       }
     };
@@ -1467,12 +1472,13 @@ export default function SortingPage() {
   // الأعمدة المعروضة فعلاً: مفيش اختيار → الافتراضي (المفيدة زي الأول)؛ فيه اختيار →
   // الثابت + اللي المندوب اختاره (من أي عمود في ملفه).
   const allResultCols = useMemo(() => {
-    const byLabel = new Map(pickableColsRaw.map((c) => [c.label, c] as const));
     // أساسي = ترتيب البرنامج الافتراضي (المفيدة)؛ مخصّص = الثابت + اختيار المندوب.
     const labels = orderMode === "custom"
       ? orderedLabels(pickableColsRaw.map((c) => c.label), colOrder)
       : allResultColsRaw.map((c) => c.label);
-    const cols = labels.map((l) => byLabel.get(l)).filter((c): c is MergedResultColumn => !!c);
+    // 📝 عمودين بنفس الاسم (مثلاً «نوع السيارة » في الملف و«نوع السيارة» في ملف داتا تاني) ⇒ عمود واحد: الأساسي يكسب والتاني
+    //    بيتقري في نفس الخانة. كان آخر واحد يكسب فعمود الملف بيطلع «—» (المالك ١٩ ديسمبر ٢٠٢٦ — `lib/resultColumnPick.ts`).
+    const cols = colsByLabels(pickableColsRaw, labels);
     return orderMode === "custom" ? cols : basicLeadOrder(cols);
   }, [allResultColsRaw, pickableColsRaw, colOrder, orderMode]);
   // نفس الوضع على أعمدة نتيجة السجلات كمان (اتساق عبر كل أنواع الفرز).
@@ -3086,7 +3092,8 @@ export default function SortingPage() {
   ): string {
     const cols = col.sourceCols && col.sourceCols.length ? col.sourceCols : [col.sourceCol];
     for (const c of cols) {
-      const v = String(row?.[c] ?? "").trim();
+      // 📝 «نوع السيارة » = «نوع السيارة» (ملفين داتا كل واحد بشكل ⇒ نفس العمود — `rowCell`)
+      const v = rowCell(row, c).trim();
       // أعمدة مكررة الاسم في نفس المحفظة («نوع المركبة» و«نوع المركبة_1» =
       // الماركة والطراز) بتتدمج في خانة واحدة: «تويوتا لاندكروزر».
       if (v) return col.dupCols?.length ? joinDupValues(row, { sourceCol: c, dupCols: col.dupCols }) : v;
