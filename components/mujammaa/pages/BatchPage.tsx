@@ -3010,16 +3010,24 @@ export default function BatchPage({
       let emptied: string[] = [];
       if (exportGroup) emptied = await saveTableToClips(left, exportGroup, saved);
       else await saveTableToClip(left, { exported: saved.size, clipId: exportClipId });
+      let clipNote = "";
       if (left.length === 0) {
         // saveSession بترفض القايمة الفاضية عن قصد ⇒ لازم مسح صريح وإلا ترجع مع أول فتح
         clearSession("batch");
         setTableClip(null);
         /**
-         * 🧹 المالك (١٨ أكتوبر): «بعد مايتعمل تصدير للوحات دي تتمسح مباشرة» — كل لوحات المقطع اتحفظت في
-         * السجلات (وبتترفع للسيرفر) ⇒ صوت المقطع ولوحاته بيتمسحوا من الموبايل (ساعة التسجيل ≈ ٥٨ ميجا).
-         * اللي فشل يتحفظ ⇒ المقطع بيفضل (`left.length > 0`). نسخة الصوت على السيرفر ٧ أيام والتقارير للأبد.
+         * 🧹 كان (المالك ١٨ أكتوبر): «بعد مايتعمل تصدير للوحات دي تتمسح مباشرة».
+         * 🔁 المالك (١٩ ديسمبر ٢٠٢٦): «تصدير المقطع الواحد بردو يسال المندوب لو عايز يمسح المقطع او يسيبو علشان يشاركه»
+         * ⇒ كل لوحات المقطع اتحفظت في السجلات (وبتترفع للسيرفر) ⇒ سؤال: نعم ⇒ صوته ولوحاته بيتمسحوا من الموبايل (ساعة
+         * التسجيل ≈ ٥٨ ميجا) · لأ ⇒ يفضل («✅ اتصدّر للسجلات» قدامه) لحد ما يمسحه بإيده. اللي فشل يتحفظ ⇒ المقطع بيفضل
+         * من غير سؤال (`left.length > 0`). نسخة الصوت على السيرفر ٧ أيام والتقارير للأبد.
          */
-        if (exportClipId) await deleteClip(exportClipId);
+        if (exportClipId && window.confirm(deleteAfterExportQuestion(1))) {
+          await deleteClip(exportClipId);
+          clipNote = " — والتسجيل اتمسح من الموبايل";
+        } else if (exportClipId) {
+          clipNote = " — المقطع لسه على الموبايل، تقدر تشاركه وتمسحه بإيدك لما تحب";
+        }
       }
       /**
        * 📚 جدول الكل (المالك ١٩ ديسمبر ٢٠٢٦): «لما يصدر للسجلات يجيله سؤال هل تريد مسح المقاطع الصوتيه اللي تم تفريغها
@@ -3031,13 +3039,13 @@ export default function BatchPage({
           await deleteClips(emptied);
           groupNote = ` — و${emptied.length} مقطع اتمسحوا من الموبايل`;
         } else {
-          groupNote = " — المقاطع لسه على الموبايل، امسحها بإيدك لما تحب";
+          groupNote = " — المقاطع لسه على الموبايل، تقدر تشاركها وتمسحها بإيدك لما تحب";
         }
       }
       setExportMsg(
         res.failed > 0
           ? `⚠️ اتصدّر ${saved.size} لوحة — ${res.failed} ماتحفظوش وفاضلين في الجدول، دوس «تصدير للسجلات» تاني.${groupNote}`
-          : `✅ اتصدّر ${saved.size} لوحة لـ«داتا التسجيلات» في صفحة السجلات${exportClipId ? " — والتسجيل اتمسح من الموبايل" : groupNote}.`
+          : `✅ اتصدّر ${saved.size} لوحة لـ«داتا التسجيلات» في صفحة السجلات${exportClipId ? clipNote : groupNote}.`
       );
     } catch (err) {
       const m = (err as Error)?.message ?? String(err);
