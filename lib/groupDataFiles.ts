@@ -59,9 +59,13 @@ export function groupFilePath(team: string, id: string, fileName: string): strin
  * مايتفرزش عنده مرتين لو حاطه في مربع الداتا بتاعه). «أعضاء معيّنين» = اللي اتعلّم عليهم بس (ولو المسئول علّم على
  * نفسه بياخده).
  */
-export function canSeeGroupFile(f: { audience: string; memberIds: readonly string[] }, uid: string, leaderId: string | null | undefined): boolean {
+export function canSeeGroupFile(
+  f: { audience: string; memberIds: readonly string[] }, uid: string, leaderId: string | null | undefined,
+  /** 👥👥 اللي رفع الملف (مسئول تاني مثلاً) — هو كمان مابياخدوش تاني. الأساسي زي الأول: مابياخدش «المجموعة كلها». */
+  uploaderId?: string | null,
+): boolean {
   if (f.audience === "members") return f.memberIds.includes(uid);
-  return f.audience === "all" && uid !== leaderId;
+  return f.audience === "all" && uid !== leaderId && uid !== uploaderId;
 }
 
 // ── طلبات المسئول — بتتراجع على السيرفر قبل أي حاجة ─────────────────────────────

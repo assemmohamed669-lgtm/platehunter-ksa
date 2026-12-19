@@ -1,7 +1,8 @@
 /**
  * GET  /api/admin/group-settings            → إعدادات كل المجموعات (للأدمن)
  * POST /api/admin/group-settings            → تعديل مفتاح لمجموعة
- *   Body: { team, notifyEnabled?, shareRecordsEnabled?, leaderId?, sharedDataEnabled?, …MEMBER_LOCK_KEYS? }
+ *   Body: { team, notifyEnabled?, shareRecordsEnabled?, leaderId?, coLeaderIds?, sharedDataEnabled?, …MEMBER_LOCK_KEYS? }
+ *   👥👥 `coLeaderIds` = المسئولين التانيين (نفس صلاحيات المسئول — docs/sql/group-co-leaders.sql). محتاجين مسئول أساسي.
  *
  * `leaderId` + `sharedDataEnabled` = ميزة «داتا المجموعة»: المسئول يرفع ملف
  * داتا والأعضاء يفرزوا عليه بس. **مقفولة افتراضياً** — المالك بيفتحها بإيده
@@ -12,6 +13,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin, verifyAdminContext } from "@/lib/supabaseAdmin";
+import { cleanCoLeaderIds } from "@/lib/groupLeaders";
 
 /** 🔒 مفاتيح صلاحيات أعضاء المجموعة: [اسمها في الطلب, العمود]. */
 const MEMBER_LOCK_KEYS: [string, string][] = [
@@ -78,6 +80,12 @@ export async function POST(req: NextRequest) {
   if (lpErr && b.leaderPageEnabled === true) {
     return NextResponse.json({ error: "شغّل ملف docs/sql/group-leader-page.sql على Supabase الأول." }, { status: 400 });
   }
+  // 👥👥 المسئولين التانيين (docs/sql/group-co-leaders.sql) — لو لسه ماتشغّلش وحد بيختار مسئول تاني ⇒ رسالة واضحة.
+  const { data: clCur, error: clErr } = await supabaseAdmin
+    .from("group_settings").select("co_leader_ids").eq("team", team).maybeSingle();
+  if (clErr && Array.isArray(b.coLeaderIds) && b.coLeaderIds.length) {
+    return NextResponse.json({ error: "شغّل ملف docs/sql/group-co-leaders.sql على Supabase الأول." }, { status: 400 });
+  }
   const leaderNow = b.leaderId === undefined ? (prev?.leader_id ?? null) : (b.leaderId || null);
   const row = {
     team,
@@ -120,6 +128,12 @@ export async function POST(req: NextRequest) {
       const leader = b.leaderId === undefined ? (prev?.leader_id ?? null) : (b.leaderId || null);
       return [c, want === true && !!leader];
     }))),
+    // مش مبعوتين ⇒ زي ما هم (بس من غير المسئول الأساسي، ومن غير مسئول أساسي مفيش تانيين).
+    ...(clErr ? {} : {
+      co_leader_ids: cleanCoLeaderIds(leaderNow, b.coLeaderIds === undefined
+        ? ((clCur as { co_leader_ids?: string[] | null } | null)?.co_leader_ids ?? [])
+        : b.coLeaderIds),
+    }),
     ...(lpErr ? {} : {
       leader_page_enabled: (typeof b.leaderPageEnabled === "boolean"
         ? b.leaderPageEnabled

@@ -22,6 +22,7 @@ import { currentSession } from "@/lib/authSession";
 import { dedupeDuplicateRows } from "@/lib/fieldCheck";
 import { canDeleteGroupRecord, type GroupViewer } from "@/lib/groupAdmin";
 import { teamScopeFilter, authorLabel } from "@/lib/groupRecordScope";
+import { isGroupLeader, type LeaderFields } from "@/lib/groupLeaders";
 import { buildExcelBlob, shareExcelBlob } from "@/lib/excel";
 
 const PAGE = 100;
@@ -171,8 +172,9 @@ export default function GroupRecordsView({
       setMemberCount(members.length);
       setAuthors(list);
       try {
-        const { data: gs } = await supabase.from("group_settings").select("leader_id").eq("team", t).maybeSingle();
-        setIsLeader((gs as { leader_id?: string | null } | null)?.leader_id === userId);
+        // «*» — 👥👥 عشان co_leader_ids ييجي (المسئول التاني بياخد فلتر «سجلات فلان» زي الأساسي).
+        const { data: gs } = await supabase.from("group_settings").select("*").eq("team", t).maybeSingle();
+        setIsLeader(isGroupLeader(gs as LeaderFields | null, userId));
       } catch { /* مش مسئول */ }
       setNames(Object.fromEntries(list.map((m) => [m.id, m.username ?? ""])));
       setReady("ok");

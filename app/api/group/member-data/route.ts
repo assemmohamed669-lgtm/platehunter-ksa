@@ -45,8 +45,9 @@ async function guard(req: NextRequest, team: string) {
   const who = await caller(req);
   if (!who) return { res: NextResponse.json({ error: "مفيش جلسة." }, { status: 401 }) };
   if (!team) return { res: NextResponse.json({ error: "المجموعة مطلوبة." }, { status: 400 }) };
-  const { data: g } = await supabaseAdmin.from("group_settings").select("team, leader_id, leader_page_enabled").eq("team", team).maybeSingle();
-  if (!leaderAccess(g as { leader_id?: string | null; leader_page_enabled?: boolean | null } | null, who.uid, who.isSuper)) {
+  // «*» — 👥👥 عشان co_leader_ids (المسئولين التانيين) ييجي، ومايفشلش لو group-co-leaders.sql لسه ماتشغّلش.
+  const { data: g } = await supabaseAdmin.from("group_settings").select("*").eq("team", team).maybeSingle();
+  if (!leaderAccess(g as Parameters<typeof leaderAccess>[0], who.uid, who.isSuper)) {
     return { res: NextResponse.json({ error: "دي لمسئول المجموعة بس." }, { status: 403 }) };
   }
   return { who };

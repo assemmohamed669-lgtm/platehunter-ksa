@@ -12,6 +12,7 @@ import { canOpenTrialPage } from "@/lib/trialModelGate";
 import { isAllowedForVoiceOnly } from "@/lib/voiceOnlyRoutes";
 import { isRouteLockedForMember } from "@/lib/groupLocks";
 import { useMemberLocks } from "@/lib/groupLocksClient";
+import { isGroupLeader, type LeaderFields } from "@/lib/groupLeaders";
 import { collapseDuplicateChecks } from "@/lib/fieldCheck";
 import { detectPlateColumn, normalizePlate, bankPlateToArabic } from "@/lib/plateParser";
 import { forceSyncAll, restoreRecordings } from "@/lib/sync";
@@ -78,9 +79,12 @@ export default function AppMenu({
         const { data } = await supabase.auth.getSession();
         const uid = data.session?.user?.id;
         if (!uid) return;
-        const { data: gs, error } = await supabase.from("group_settings").select("team, leader_page_enabled").eq("leader_id", uid);
+        // 👥👥 الأساسي أو مسئول تاني (co_leader_ids) — «*» عشان مايفشلش لو group-co-leaders.sql لسه ماتشغّلش.
+        //    القراءة أصلاً مقصورة على مجموعاتي (RLS)، فدي صف أو اتنين.
+        const { data: gs, error } = await supabase.from("group_settings").select("*");
         if (!alive || error) return;
-        setLeadsGroup(((gs ?? []) as { leader_page_enabled?: boolean }[]).some((g) => g.leader_page_enabled === true));
+        setLeadsGroup(((gs ?? []) as (LeaderFields & { leader_page_enabled?: boolean })[])
+          .some((g) => g.leader_page_enabled === true && isGroupLeader(g, uid)));
       } catch { /* مابتظهرش */ }
     })();
     return () => { alive = false; };

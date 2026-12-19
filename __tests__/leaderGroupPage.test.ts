@@ -78,7 +78,8 @@ describe("🔴 التوصيل", () => {
   const read = (p: string) => readFileSync(path.resolve(__dirname, "..", p), "utf8").replace(/\r\n/g, "\n");
   it("🔴 السيرفر: لازم يكون المسئول والصفحة مفتوحة، واللي يتغيّر القايمة البيضا بس", () => {
     const r = read("app/api/group/leader-settings/route.ts");
-    expect(r).toMatch(/if \(!r \|\| r\.leader_id !== uid \|\| r\.leader_page_enabled !== true\)/);
+    // 👥👥 المسئول = الأساسي أو مسئول تاني (٢٠ ديسمبر ٢٠٢٦)
+    expect(r).toMatch(/if \(!r \|\| !isGroupLeader\(r as LeaderFields, uid\) \|\| r\.leader_page_enabled !== true\)/);
     expect(r).toMatch(/const patch = leaderSettingsPatch\(b, members\);/);
     expect(r).not.toMatch(/team_members"\)\.insert|team_members"\)\.delete|move_agent_team|add_agent_to_team/);
   });
@@ -88,7 +89,7 @@ describe("🔴 التوصيل", () => {
   });
   it("🔴 القايمة الجانبية: بس للمسئول اللي صفحته مفتوحة", () => {
     const m = read("components/AppMenu.tsx");
-    expect(m).toMatch(/\.some\(\(g\) => g\.leader_page_enabled === true\)/);
+    expect(m).toMatch(/\.some\(\(g\) => g\.leader_page_enabled === true && isGroupLeader\(g, uid\)\)/);
     expect(m).toMatch(/\{leadsGroup && \(\n\s+<Link href="\/my-group"/);
   });
   it("🔴 الصفحة: تاب «تقرير النشاط» بس لو السوبر أدمن فاتحه", () => {
