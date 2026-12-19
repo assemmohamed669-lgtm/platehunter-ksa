@@ -23,6 +23,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { copyMemberData } from "@/lib/memberShareGuard";
 import {
   Copy,
   Download,
@@ -3068,9 +3069,7 @@ export default function BatchPage({
 
   const copyAll = async () => {
     try {
-      await navigator.clipboard.writeText(
-        entries.map((e) => e.review.plate).join("\n")
-      );
+      if (!(await copyMemberData(entries.map((e) => e.review.plate).join("\n")))) return;   // 🔒
     } catch {
       errorLog.add("التصدير", "المتصفح رفض النسخ للحافظة");
     }

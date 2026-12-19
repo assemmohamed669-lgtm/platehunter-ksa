@@ -212,11 +212,18 @@ export default function MyGroupPage() {
               help="مفتوح: ولا عضو يقدر يفرز. مقفول: بيفرزوا عادي."
               onChange={(v) => void save({ lockSort: v }, { lockSort: v })} />
             <Toggle on={g.settings.lockDownload} busy={busy} label="الأعضاء مايحمّلوش السجلات"
-              help="تحميل ومشاركة السجلات مقفولين عن الأعضاء."
+              help="مشاركة وتنزيل ونسخ أي شيت (داتا / تسجيل / تشييك) مقفولين عن الأعضاء — مقاطع الصوت بس مسموحة، والتصدير للسجلات شغّال."
               onChange={(v) => void save({ lockDownload: v }, { lockDownload: v })} />
             <Toggle on={g.settings.lockEdit} busy={busy} label="الأعضاء مايعدّلوش السجلات"
               help="تعديل ومسح السجلات مقفولين عن الأعضاء."
               onChange={(v) => void save({ lockEdit: v }, { lockEdit: v })} />
+            {/* 🔒 (٢٠ ديسمبر ٢٠٢٦) كانوا للإدارة بس / مكانوش موجودين */}
+            <Toggle on={g.settings.lockRecords} busy={busy} label="الأعضاء مايشوفوش سجلاتهم"
+              help="العضو بيشيّك ويسجّل ويصدّر بس — مايشوفش سجلاته ولا يشاركها ولا ينزّلها. سجلاته بتوصلك إنت ومابتتمسحش."
+              onChange={(v) => void save({ lockRecords: v }, { lockRecords: v })} />
+            <Toggle on={g.settings.lockLocation} busy={busy} label="الموقع للمسئولين بس"
+              help="موقع كل عربية (لينك الخريطة / GPS) بيستخبى من كل شاشة وكل مشاركة عند الأعضاء — بيظهر للمسئولين بس."
+              onChange={(v) => void save({ lockLocation: v }, { lockLocation: v })} />
           </div>
         )}
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { applyLocationHiding } from "@/lib/locationPrivacy";
 import { ShieldCheck, Menu, MessageCircle, LogOut, CalendarClock, RefreshCw } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
 import SessionGuard from "@/components/SessionGuard";
@@ -218,6 +219,8 @@ export default function AppShellLayout({
   useEffect(() => {
     if (pathname && isRouteLockedForMember(pathname, memberLocks)) router.replace("/instant-check");
   }, [memberLocks, pathname, router]);
+  // 🔒📍 «الموقع للمسئولين بس» ⇒ لينكات الخرائط والخريطة مستخبية من كل الشاشات (app/globals.css)
+  useEffect(() => { applyLocationHiding(memberLocks.location); }, [memberLocks.location]);
 
   async function handleLogout() {
     await logoutAgent();

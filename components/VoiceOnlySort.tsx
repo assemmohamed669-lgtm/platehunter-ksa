@@ -19,6 +19,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isLocationHeader } from "@/lib/locationPrivacy";
+import { copyMemberData } from "@/lib/memberShareGuard";
 import { ListFilter, Loader2, Share2, Trash2, ClipboardPaste, Search, FileSpreadsheet, Image as ImageIcon,
   CheckSquare, Square, Copy, Check, Navigation, ZoomIn, ZoomOut, SlidersHorizontal, ChevronDown, Lock} from "lucide-react";
 import { toggleColumn, type OrderMode } from "@/lib/columnOrder";
@@ -703,7 +705,7 @@ export default function VoiceOnlySort({ checkTable }: VoiceOnlySortProps) {
                   <th className="whitespace-nowrap border-b border-l border-border px-3 py-2 text-right font-bold">رقم اللوحة</th>
                   {nearest && <th className="whitespace-nowrap border-b border-l border-border px-3 py-2 text-right font-bold">المسافة</th>}
                   {cols.map((c) => (
-                    <th key={c} className="whitespace-nowrap border-b border-l border-border px-3 py-2 text-right font-bold">{c}</th>
+                    <th key={c} data-loc={isLocationHeader(c) ? "" : undefined} className="whitespace-nowrap border-b border-l border-border px-3 py-2 text-right font-bold">{c}</th>
                   ))}
                   {certsOn && <th className="whitespace-nowrap border-b border-r border-border px-3 py-2 text-center font-bold">شهايد</th>}
                 </tr>
@@ -725,7 +727,7 @@ export default function VoiceOnlySort({ checkTable }: VoiceOnlySortProps) {
                         <div className="flex items-center gap-2 whitespace-nowrap">
                           <span className="text-[0.85em] font-bold text-muted">{n + 1}</span>
                           <button title="نسخ" className="text-muted"
-                            onClick={async () => { await navigator.clipboard.writeText(tableRowText(table, table.rows[i])); setRowCopied(i); setTimeout(() => setRowCopied(null), 1200); }}>
+                            onClick={async () => { if (!(await copyMemberData(tableRowText(table, table.rows[i])))) return; setRowCopied(i); setTimeout(() => setRowCopied(null), 1200); }}>
                             {rowCopied === i ? <Check size={13} className="text-primary" /> : <Copy size={13} />}
                           </button>
                           <button title="واتساب" className="text-muted"
@@ -758,7 +760,7 @@ export default function VoiceOnlySort({ checkTable }: VoiceOnlySortProps) {
                         const v = String(table.rows[i]?.[c] ?? "").trim();
                         const gps = /^https?:\/\//i.test(v);
                         return (
-                          <td key={c} className="whitespace-nowrap border-l border-border px-3 py-2 text-ink">
+                          <td key={c} data-loc={isLocationHeader(c) ? "" : undefined} className="whitespace-nowrap border-l border-border px-3 py-2 text-ink">
                             {gps
                               ? <a href={v} target="_blank" rel="noopener noreferrer" className="text-primary underline">خريطة</a>
                               : (v || "—")}

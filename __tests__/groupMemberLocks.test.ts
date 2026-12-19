@@ -23,10 +23,10 @@ const all = {
 describe("🔴 مين بيتقفل عليه", () => {
   it("🔴 العضو بياخد كل مفتاح لوحده", () => {
     expect(memberLocks({ leader_id: LEADER, lock_member_sort: true }, { id: ME, team: "أ" }))
-      .toEqual({ records: false, sort: true, download: false, edit: false });
+      .toEqual({ records: false, sort: true, download: false, edit: false, location: false });
     expect(memberLocks({ leader_id: LEADER, lock_member_edit: true }, { id: ME, team: "أ" }))
-      .toEqual({ records: false, sort: false, download: false, edit: true });
-    expect(memberLocks(all, { id: ME, team: "أ" })).toEqual({ records: true, sort: true, download: true, edit: true });
+      .toEqual({ records: false, sort: false, download: false, edit: true, location: false });
+    expect(memberLocks(all, { id: ME, team: "أ" })).toEqual({ records: true, sort: true, download: true, edit: true, location: false });
   });
   it("🔴 المسئول نفسه مابيتقفلش عليه حاجة", () => {
     expect(memberLocks(all, { id: LEADER, team: "أ" })).toEqual(NO_LOCKS);
@@ -109,8 +109,8 @@ describe("الأقفال بتتحفظ على الجهاز (تشتغل من غي�
   it("الافتراضي مفيش قفل، والمحفوظ بيرجع", () => {
     expect(loadCachedLocks()).toEqual(NO_LOCKS);
     expect(recordsLockedNow()).toBe(false);
-    saveCachedLocks({ records: true, sort: false, download: true, edit: false });
-    expect(loadCachedLocks()).toEqual({ records: true, sort: false, download: true, edit: false });
+    saveCachedLocks({ records: true, sort: false, download: true, edit: false, location: false });
+    expect(loadCachedLocks()).toEqual({ records: true, sort: false, download: true, edit: false, location: false });
     expect(recordsLockedNow()).toBe(true);
   });
 });

@@ -28,6 +28,9 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
+import { locationHiddenNow } from "@/lib/groupLocks";
+import { memberSheetBlob } from "@/lib/locationBlob";
+import { blockSheetShare } from "@/lib/memberShareGuard";
 import PlateBadge from "@/components/PlateBadge";
 import RecordingsTable from "@/components/RecordingsTable";
 import OpenDownloadButton from "@/components/OpenDownloadButton";
@@ -2490,10 +2493,13 @@ export default function RegistrationPage() {
   }
 
   async function handleShareExcelFor(recs = recordings) {
+    if (blockSheetShare()) return;   // 🔒 مسئول المجموعة قافل مشاركة الشيتات (المقاطع الصوتية مسموحة)
     const rows = buildRows(recs);
     if (rows.length === 0) { alert("مفيش لوحات تتشارك."); return; }
-    const { blob, ext } = buildSpreadsheetBlob(rows, "اللوحات");
-    const filename = `${excelName.trim() || defaultExcelName()}.${ext}`;
+    const built = buildSpreadsheetBlob(rows, "اللوحات");
+    const filename = `${excelName.trim() || defaultExcelName()}.${built.ext}`;
+    const blob = await memberSheetBlob(built.blob, filename, locationHiddenNow());   // 🔒📍 الموقع للمسئولين بس
+    if (!blob) return;
     try {
       await shareBlob(blob, filename, "سجلات اللوحات");
     } catch (err: any) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
+import { copyMemberData } from "@/lib/memberShareGuard";
 import { usePinchZoom } from "@/components/usePinchZoom";
 import {
   Trash2,
@@ -151,7 +152,7 @@ export default function RecordingsTable({ recordings, onDelete, onDeleteMany, on
   }
 
   async function copyRow(entry: RecordingEntry) {
-    await navigator.clipboard.writeText(rowToText(entry));
+    if (!(await copyMemberData(rowToText(entry)))) return;   // 🔒
     setCopiedId(entry.localId);
     setTimeout(() => setCopiedId(null), 1200);
   }
@@ -281,7 +282,7 @@ export default function RecordingsTable({ recordings, onDelete, onDeleteMany, on
                 <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">التاريخ</th>
                 <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">ملاحظات</th>
                 <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">المسجّل</th>
-                <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">GPS</th>
+                <th className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap" data-loc>GPS</th>
                 {(extraColumns ?? []).map((c) => (
                   <th key={c} className="border-b border-l border-border px-3 py-2 text-right font-bold whitespace-nowrap">{c}</th>
                 ))}
@@ -483,7 +484,7 @@ export default function RecordingsTable({ recordings, onDelete, onDeleteMany, on
                     </td>
 
                     {/* GPS */}
-                    <td className="border-l border-border px-3 py-2">
+                    <td data-loc className="border-l border-border px-3 py-2">
                       {entry.mapsLink ? (
                         <a href={entry.mapsLink} target="_blank" rel="noopener noreferrer"
                           className="flex items-center gap-0.5 text-primary underline whitespace-nowrap">

@@ -1,12 +1,14 @@
 /**
  * 🧭 «إدارة مجموعتي» — اللي مسئول المجموعة يقدر يغيّره بنفسه (المالك ١١ أكتوبر ٢٠٢٦). **قايمة بيضا**: أي حاجة تانية
- * (الأعضاء، المسئول، داتا المجموعة، «الأعضاء مايشوفوش سجلاتهم»، تقرير النشاط، الصفحة نفسها) للسوبر أدمن بس.
+ * (الأعضاء، المسئول، داتا المجموعة، تقرير النشاط، الصفحة نفسها) للسوبر أدمن بس.
  *
  *  • إشعارات السيارات المطلوبة: للكل / لأعضاء يختارهم / مقفولة   (notify_enabled + notify_member_ids)
  *  • «إشعار المطلوب للمسئول بس»                                  (finds_leader_only)
  *  • مشاركة السجلات ⇄ «السجلات للمسئول بس» — نفس المعنى بالعكس:  مفتوحة = للكل، مقفولة = للمسئول بس
  *  • رفع ملف التشييك للمجموعة                                     (shared_check_enabled)
  *  • الأعضاء مايفرزوش / مايحمّلوش / مايعدّلوش                     (lock_member_sort/download/edit)
+ *  • 🔒 (٢٠ ديسمبر ٢٠٢٦) «الأعضاء مايشوفوش سجلاتهم»                (lock_member_records — كان للسوبر أدمن بس)
+ *  • 🔒 (٢٠ ديسمبر ٢٠٢٦) «الموقع للمسئولين بس»                      (lock_member_location)
  */
 
 export type NotifyMode = "all" | "chosen" | "off";
@@ -20,6 +22,8 @@ export interface LeaderView {
   lockSort: boolean;
   lockDownload: boolean;
   lockEdit: boolean;
+  lockRecords: boolean;
+  lockLocation: boolean;
   activityReport: boolean;
 }
 
@@ -39,6 +43,8 @@ export function leaderView(row: Row): LeaderView {
     lockSort: on(row?.lock_member_sort),
     lockDownload: on(row?.lock_member_download),
     lockEdit: on(row?.lock_member_edit),
+    lockRecords: on(row?.lock_member_records),
+    lockLocation: on(row?.lock_member_location),
     activityReport: on(row?.activity_report_enabled),
   };
 }
@@ -71,5 +77,7 @@ export function leaderSettingsPatch(body: unknown, memberIds: readonly string[])
   if (bool("lockSort")) out.lock_member_sort = b.lockSort;
   if (bool("lockDownload")) out.lock_member_download = b.lockDownload;
   if (bool("lockEdit")) out.lock_member_edit = b.lockEdit;
+  if (bool("lockRecords")) out.lock_member_records = b.lockRecords;
+  if (bool("lockLocation")) out.lock_member_location = b.lockLocation;
   return out;
 }

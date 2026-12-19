@@ -45,6 +45,8 @@ interface GroupSet {
   lockDownload: boolean;
   lockEdit: boolean;
   findsLeaderOnly: boolean;
+  /** 🔒 الموقع للمسئولين بس (٢٠ ديسمبر ٢٠٢٦ — docs/sql/group-member-privacy.sql). */
+  lockLocation?: boolean;
   /** 🧭 صفحة «إدارة مجموعتي» لمسئول المجموعة (مقفولة افتراضياً). */
   leaderPage?: boolean;
 }
@@ -56,12 +58,14 @@ const MEMBER_LOCKS: [keyof GroupSet, string, string, string][] = [
   ["recordsLeaderOnly", "السجلات للمسئول بس ✓", "السجلات للمسئول بس — مقفول",
     "المسئول بيشوف سجلات الكل، وكل عضو مايشوفش سجلات زمايله ولا المسئول."],
   ["lockRecords", "الأعضاء مايشوفوش سجلاتهم ✓", "الأعضاء مايشوفوش سجلاتهم — مقفول",
-    "صفحات وقوايم السجلات بتستخبى عن الأعضاء — بيشيّكوا ويصدّروا بس. سجلاتهم مابتتمسحش وبتوصل للمسئول."],
+    "صفحات وقوايم السجلات بتستخبى عن الأعضاء — مايشوفوهاش ولا يشاركوها ولا ينزّلوها، بيشيّكوا ويصدّروا بس. سجلاتهم مابتتمسحش وبتوصل للمسئول."],
   ["lockSort", "الأعضاء مايفرزوش ✓", "الأعضاء مايفرزوش — مقفول", "الفرز وفرز المجموعة والمطلوب مقفولين عن الأعضاء."],
-  ["lockDownload", "الأعضاء مايحمّلوش السجلات ✓", "الأعضاء مايحمّلوش السجلات — مقفول", "تحميل ومشاركة السجلات مقفولين عن الأعضاء."],
+  ["lockDownload", "الأعضاء مايحمّلوش السجلات ✓", "الأعضاء مايحمّلوش السجلات — مقفول", "مشاركة وتنزيل ونسخ أي شيت (داتا / تسجيل / تشييك) مقفولين عن الأعضاء — مقاطع الصوت بس مسموحة، والتصدير للسجلات شغّال."],
   ["lockEdit", "الأعضاء مايعدّلوش السجلات ✓", "الأعضاء مايعدّلوش السجلات — مقفول", "تعديل ومسح السجلات مقفولين عن الأعضاء."],
+  ["lockLocation", "الموقع للمسئولين بس ✓", "الموقع للمسئولين بس — مقفول",
+    "موقع كل عربية (لينك الخريطة / GPS) بيستخبى من كل شاشة وكل مشاركة عند الأعضاء — بيظهر للمسئولين بس."],
 ];
-const NO_MEMBER_LOCKS = { recordsLeaderOnly: false, lockRecords: false, lockSort: false, lockDownload: false, lockEdit: false, findsLeaderOnly: false };
+const NO_MEMBER_LOCKS = { recordsLeaderOnly: false, lockRecords: false, lockSort: false, lockDownload: false, lockEdit: false, findsLeaderOnly: false, lockLocation: false };
 
 /** أي انتظار مالوش نهاية = شاشة واقفة عند المندوب. بنحط سقف زمني ونقول السبب. */
 function withTimeout<T>(p: PromiseLike<T>, ms: number, what: string): Promise<T> {
@@ -152,6 +156,7 @@ export default function GroupsPage() {
             recordsLeaderOnly: !!r.records_leader_only, lockRecords: !!r.lock_member_records,
             lockSort: !!r.lock_member_sort, lockDownload: !!r.lock_member_download,
             lockEdit: !!r.lock_member_edit, findsLeaderOnly: !!r.finds_leader_only,
+            lockLocation: !!(r as { lock_member_location?: boolean }).lock_member_location,
             leaderPage: !!(r as { leader_page_enabled?: boolean }).leader_page_enabled,
           };
         }
@@ -210,6 +215,7 @@ export default function GroupsPage() {
           activityReportEnabled: next.activityReport,
           recordsLeaderOnly: next.recordsLeaderOnly, lockMemberRecords: next.lockRecords, lockMemberSort: next.lockSort,
           lockMemberDownload: next.lockDownload, lockMemberEdit: next.lockEdit, findsLeaderOnly: next.findsLeaderOnly,
+          lockMemberLocation: !!next.lockLocation,
           leaderPageEnabled: !!next.leaderPage,
         }),
       });

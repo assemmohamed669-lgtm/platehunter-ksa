@@ -80,6 +80,7 @@ let entriesCache: { key: string; entries: FieldCheckEntry[] } | null = null;
  * «صوت فقط» ومربع «شيت السجلات» بيفرزوا ويعدّوا منها.
  */
 export async function getRecordsEntries(): Promise<FieldCheckEntry[]> {
+  if (recordsLockedNow()) return [];   // 🔒 «مايشوفوش سجلاتهم» — ولا «صوت فقط» ولا أي فرز
   const { entries, version } = await getFieldCheckMirror();
   const key = [version, raw("ph:hiddenRecordTeams"), raw("ph:hideLegacyRecords")].join("|");
   if (version >= 0 && entriesCache?.key === key) return entriesCache.entries;
@@ -108,6 +109,7 @@ export async function getRecordsSheet(ownName: string): Promise<{ table: Records
  * لوحة» وافتكر إن الفرز مش بيقرا كله — ٥٤٩ دول لوحات **مختلفة**.
  */
 export async function getRecordsSummary(): Promise<{ check: number; mj: number }> {
+  if (recordsLockedNow()) return { check: 0, mj: 0 };   // 🔒
   const { entries } = await getFieldCheckMirror();
   let check = 0, mj = 0;
   for (const e of withoutHiddenTeams(entries)) {

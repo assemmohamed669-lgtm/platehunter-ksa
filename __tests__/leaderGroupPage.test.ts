@@ -14,7 +14,8 @@ const MEMBERS = ["L", "m1", "m2", "m3"];
 describe("🔴 اللي المسئول يقدر يغيّره بس (قايمة بيضا)", () => {
   it("🔴 الأعضاء والمسئول وداتا المجموعة وتقرير النشاط والصفحة نفسها والأعمدة الغريبة — بتتجاهَل", () => {
     const p = leaderSettingsPatch({
-      leader_id: "x", leaderId: "x", team: "ب", lock_member_records: true, lockRecords: true,
+      // «مايشوفوش سجلاتهم» بقت في إيد المسئول (٢٠ ديسمبر ٢٠٢٦) — بس اسم العمود نفسه لسه بيتجاهَل
+      leader_id: "x", leaderId: "x", team: "ب", lock_member_records: true,
       shared_data_enabled: true, sharedData: true, activity_report_enabled: true, leader_page_enabled: true,
       members: ["z"], addMember: "z",
     }, MEMBERS);
@@ -97,7 +98,10 @@ describe("🔴 التوصيل", () => {
     // ١٥ أكتوبر: بقوا ٣ تابات («شغل الأعضاء» للكل) — «تقرير النشاط» لسه بس لو السوبر أدمن فاتحه
     expect(p).toMatch(/\{g\.settings\.activityReport && \(\n\s+<button onClick=\{\(\) => setTab\("activity"\)\}/);
     expect(p).toMatch(/\{tab === "activity" && g\.settings\.activityReport && \(/);
-    expect(p).not.toMatch(/lockRecords|leaderId|sharedData/);
+    // «مايشوفوش سجلاتهم» بقت في إيد المسئول (٢٠ ديسمبر ٢٠٢٦ — groupMemberPrivacy.test.ts)
+    expect(p).not.toMatch(/leaderId|sharedData/);
+    expect(p).toMatch(/lockRecords/);
+    expect(p).toMatch(/lockLocation/);
   });
   it("🔴 تقرير النشاط: المطلوب بتفاصيله + مطلوب كل مندوب في يومه", () => {
     expect(wantedDetails({ extra: { "الماركة": "تويوتا", "فاضي": "", "اللون": "أبيض" } })).toEqual([["الماركة", "تويوتا"], ["اللون", "أبيض"]]);
