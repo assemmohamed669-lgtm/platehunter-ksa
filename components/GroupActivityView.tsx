@@ -15,6 +15,7 @@ import { CalendarDays, Clock, Car, AlertCircle, MapPin, AlertTriangle, ChevronDo
 import PlateBadge from "@/components/PlateBadge";
 import { supabase } from "@/lib/supabaseClient";
 import { currentSession } from "@/lib/authSession";
+import { isGroupLeader, type LeaderFields } from "@/lib/groupLeaders";
 
 interface ActivityRow { agent_id: string; username: string; day: string; cars: number; wanted: number; first_at: string; last_at: string; }
 interface StatusRow {
@@ -129,9 +130,10 @@ export default function GroupActivityView() {
       const prof = me as { team?: string | null; role?: string | null } | null;
       const team = prof?.team ?? null;
       if (!team) { setState("no-team"); return; }
-      const { data: gs } = await supabase.from("group_settings").select("leader_id, activity_report_enabled").eq("team", team).maybeSingle();
-      const g = gs as { leader_id?: string | null; activity_report_enabled?: boolean } | null;
-      const isLeader = g?.leader_id === userId;
+      // «*» — 👥👥 عشان co_leader_ids ييجي (المسئول التاني بيشوف التقرير زي الأساسي).
+      const { data: gs } = await supabase.from("group_settings").select("*").eq("team", team).maybeSingle();
+      const g = gs as (LeaderFields & { activity_report_enabled?: boolean }) | null;
+      const isLeader = isGroupLeader(g, userId);
       const isAdmin = prof?.role === "admin";
       // مسئول المجموعة يشوفها بس لو السوبر أدمن فاتح «تقرير النشاط» لمجموعته.
       // الأدمن بيشوف أي مجموعة زي المعتاد.

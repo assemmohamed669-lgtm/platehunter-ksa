@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { leaderSettingsPatch, leaderView } from "@/lib/leaderSettings";
+import { isGroupLeader, type LeaderFields } from "@/lib/groupLeaders";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -37,9 +38,12 @@ async function membersOf(team: string): Promise<{ id: string; username: string |
 export async function GET(req: NextRequest) {
   const uid = await caller(req);
   if (!uid) return NextResponse.json({ error: "مفيش جلسة." }, { status: 401 });
-  const { data, error } = await supabaseAdmin.from("group_settings").select("*").eq("leader_id", uid);
+  // 👥👥 المجموعات اللي أنا مسئولها — الأساسي أو مسئول تاني (co_leader_ids). المجموعات قليلة فبنفلتر هنا، ومايفشلش
+  //    لو group-co-leaders.sql لسه ماتشغّلش (العمود مش موجود ⇒ الأساسي بس زي الأول).
+  const { data, error } = await supabaseAdmin.from("group_settings").select("*").not("leader_id", "is", null);
   if (error) return NextResponse.json({ groups: [] });
-  const rows = ((data ?? []) as Record<string, unknown>[]).filter((r) => r.leader_page_enabled === true);
+  const rows = ((data ?? []) as Record<string, unknown>[])
+    .filter((r) => r.leader_page_enabled === true && isGroupLeader(r as LeaderFields, uid));
   const groups = await Promise.all(rows.map(async (r) => ({
     team: String(r.team),
     settings: leaderView(r),
@@ -58,7 +62,7 @@ export async function POST(req: NextRequest) {
 
   const { data: row } = await supabaseAdmin.from("group_settings").select("*").eq("team", team).maybeSingle();
   const r = row as Record<string, unknown> | null;
-  if (!r || r.leader_id !== uid || r.leader_page_enabled !== true) {
+  if (!r || !isGroupLeader(r as LeaderFields, uid) || r.leader_page_enabled !== true) {
     return NextResponse.json({ error: "الصفحة دي لمسئول المجموعة بس (والإدارة لازم تكون فاتحاها)." }, { status: 403 });
   }
   const members = (await membersOf(team)).map((m) => m.id);

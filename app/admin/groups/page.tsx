@@ -15,6 +15,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { currentSession } from "@/lib/authSession";
 import { GROUP_ELIGIBLE_ROLES, memberBadge, membersLabel } from "@/lib/groupMembers";
 import { describeTeamFile } from "@/lib/teamData";
+import { MAX_CO_LEADERS } from "@/lib/groupLeaders";
 
 interface Agent { id: string; username: string; team: string | null; role: string | null; }
 
@@ -32,6 +33,8 @@ interface GroupSet {
   notify: boolean;
   share: boolean;
   leader: string | null;
+  /** 👥👥 المسئولين التانيين (٢٠ ديسمبر ٢٠٢٦) — نفس صلاحيات المسئول (`docs/sql/group-co-leaders.sql`). */
+  coLeaders?: string[];
   sharedData: boolean;
   sharedCheck: boolean;
   activityReport: boolean;
@@ -135,14 +138,15 @@ export default function GroupsPage() {
         const m: Record<string, GroupSet> = {};
         for (const r of (j.settings ?? []) as Array<{
           team: string; notify_enabled: boolean; share_records_enabled: boolean;
-          leader_id: string | null; shared_data_enabled: boolean; shared_check_enabled?: boolean;
+          leader_id: string | null; co_leader_ids?: string[] | null; shared_data_enabled: boolean; shared_check_enabled?: boolean;
           activity_report_enabled?: boolean;
           records_leader_only?: boolean; lock_member_records?: boolean; lock_member_sort?: boolean;
           lock_member_download?: boolean; lock_member_edit?: boolean; finds_leader_only?: boolean;
         }>) {
           m[r.team] = {
             notify: r.notify_enabled, share: r.share_records_enabled,
-            leader: r.leader_id ?? null, sharedData: !!r.shared_data_enabled,
+            leader: r.leader_id ?? null, coLeaders: Array.isArray(r.co_leader_ids) ? r.co_leader_ids : [],
+            sharedData: !!r.shared_data_enabled,
             sharedCheck: !!r.shared_check_enabled,
             activityReport: !!r.activity_report_enabled,
             recordsLeaderOnly: !!r.records_leader_only, lockRecords: !!r.lock_member_records,
@@ -202,6 +206,7 @@ export default function GroupsPage() {
         body: JSON.stringify({
           team, notifyEnabled: next.notify, shareRecordsEnabled: next.share,
           leaderId: next.leader, sharedDataEnabled: next.sharedData, sharedCheckEnabled: next.sharedCheck,
+          coLeaderIds: next.leader ? (next.coLeaders ?? []).filter((id) => id !== next.leader) : [],
           activityReportEnabled: next.activityReport,
           recordsLeaderOnly: next.recordsLeaderOnly, lockMemberRecords: next.lockRecords, lockMemberSort: next.lockSort,
           lockMemberDownload: next.lockDownload, lockMemberEdit: next.lockEdit, findsLeaderOnly: next.findsLeaderOnly,
@@ -291,6 +296,10 @@ export default function GroupsPage() {
     const leader = groupSet(openGroup).leader;
     if (leader && removed.includes(leader)
       && !confirm(`«${nameOf(leader)}» هو مسئول المجموعة — لو اتشال هتبقى من غير مسئول. تكمّل؟`)) return;
+    const coNow = groupSet(openGroup).coLeaders ?? [];
+    const removedCo = removed.filter((id) => coNow.includes(id));
+    if (removedCo.length
+      && !confirm(`${removedCo.map((id) => `«${nameOf(id)}»`).join("، ")} مسئول تاني — لو اتشال من المجموعة هيتشال من المسئولين كمان. تكمّل؟`)) return;
     if (added.length === 0 && removed.length === 0) { setOpenGroup(null); return; }
     setBusy(true); setErr(null); setOkMsg(null);
     try {
@@ -303,6 +312,10 @@ export default function GroupsPage() {
       if (removed.length) {
         if (memberships) await setTeamFor(removed, openGroup, "removeTeam");
         else await setTeamFor(removed, "");     // "" = يتشال من المجموعة
+      }
+      // 👥👥 اللي اتشال من المجموعة ومسئول تاني ⇒ يتشال من المسئولين
+      if (removedCo.length) {
+        await saveGroupSet(openGroup, { ...groupSet(openGroup), coLeaders: coNow.filter((id) => !removedCo.includes(id)) });
       }
       // التعديل اتنفّذ خلاص — نقول «اتحفظ» قبل إعادة التحميل، عشان لو التحميل
       // اتأخّر المندوب مايفتكرش إن الحفظ فشل.
@@ -419,6 +432,7 @@ export default function GroupsPage() {
                           // من غير مسئول مافيش معنى للميزتين — بتتقفلوا تلقائي.
                           void saveGroupSet(t, {
                             ...groupSet(t), leader,
+                            coLeaders: leader ? (groupSet(t).coLeaders ?? []).filter((id) => id !== leader) : [],
                             sharedData: leader ? groupSet(t).sharedData : false,
                             sharedCheck: leader ? groupSet(t).sharedCheck : false,
                             activityReport: leader ? groupSet(t).activityReport : false,
@@ -435,6 +449,48 @@ export default function GroupsPage() {
                         <p className="-mt-1 mb-2 text-[10px] font-bold text-amber-500">
                           ⚠️ المسئول «{nameOf(groupSet(t).leader as string)}» مش عضو في المجموعة دي دلوقتي — اختار مسئول تاني.
                         </p>
+                      )}
+
+                      {/* 👥👥 مسئولين تانيين — نفس صلاحيات المسئول بالظبط (٢٠ ديسمبر ٢٠٢٦). محتاج مسئول أساسي الأول. */}
+                      {groupSet(t).leader && (
+                        <div className="mb-2">
+                          <label className="mb-1 block text-[10px] font-bold text-muted">مسئولين تانيين — ليهم نفس صلاحيات المسئول</label>
+                          {(groupSet(t).coLeaders ?? []).length > 0 && (
+                            <div className="mb-1.5 flex flex-wrap gap-1.5">
+                              {(groupSet(t).coLeaders ?? []).map((id) => (
+                                <span key={id}
+                                  className="flex items-center gap-1 rounded-full bg-primary/10 py-1 pl-1 pr-2.5 text-[11px] font-bold text-primary">
+                                  {nameOf(id)}
+                                  {!membersOf(t).some((a) => a.id === id) && <span className="text-amber-500" title="مش عضو في المجموعة دي دلوقتي">⚠️</span>}
+                                  <button
+                                    disabled={togglingTeam === t}
+                                    aria-label={`شيل «${nameOf(id)}» من المسئولين`}
+                                    onClick={() => void saveGroupSet(t, { ...groupSet(t), coLeaders: (groupSet(t).coLeaders ?? []).filter((x) => x !== id) })}
+                                    className="rounded-full p-0.5 transition hover:bg-primary/20 disabled:opacity-40">
+                                    <X size={12} />
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {(groupSet(t).coLeaders ?? []).length < MAX_CO_LEADERS && (
+                            <select
+                              aria-label="إضافة مسئول تاني"
+                              value=""
+                              disabled={togglingTeam === t}
+                              onChange={(e) => {
+                                const id = e.target.value;
+                                if (!id) return;
+                                void saveGroupSet(t, { ...groupSet(t), coLeaders: [...(groupSet(t).coLeaders ?? []), id] });
+                              }}
+                              className="w-full rounded-lg border border-dashed border-border bg-surface px-2 py-1.5 text-xs text-ink">
+                              <option value="">+ مسئول تاني</option>
+                              {membersOf(t)
+                                .filter((a) => a.id !== groupSet(t).leader && !(groupSet(t).coLeaders ?? []).includes(a.id))
+                                .map((a) => <option key={a.id} value={a.id}>{a.username}</option>)}
+                            </select>
+                          )}
+                        </div>
                       )}
 
                       <button
@@ -502,7 +558,9 @@ export default function GroupsPage() {
                       <p className="text-xs font-bold text-ink">صلاحيات الأعضاء</p>
                       <p className="mb-2 text-[10px] leading-relaxed text-muted">
                         {groupSet(t).leader
-                          ? `على كل الأعضاء ما عدا المسئول «${nameOf(groupSet(t).leader as string)}».`
+                          ? ((groupSet(t).coLeaders ?? []).length
+                            ? `على كل الأعضاء ما عدا المسئولين ${[groupSet(t).leader as string, ...(groupSet(t).coLeaders ?? [])].map((id) => `«${nameOf(id)}»`).join("، ")}.`
+                            : `على كل الأعضاء ما عدا المسئول «${nameOf(groupSet(t).leader as string)}».`)
                           : "حدّد مسئول المجموعة الأول (فوق)."}
                       </p>
                       <div className="flex flex-col gap-2">

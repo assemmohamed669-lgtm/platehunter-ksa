@@ -17,7 +17,7 @@ export const revalidate = 0;
 
 type FileRow = {
   id: string; path: string; file_name: string; updated_at: string; row_count: number | null; plate_count: number | null;
-  audience: "all" | "members"; member_ids: string[] | null;
+  audience: "all" | "members"; member_ids: string[] | null; updated_by?: string | null;
 };
 
 export async function GET(req: NextRequest) {
@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
   const [{ data: g }, { data, error }] = await Promise.all([
     supabaseAdmin.from("group_settings").select("leader_id").eq("team", prof.team).maybeSingle(),
     supabaseAdmin.from("group_data_files")
-      .select("id, path, file_name, updated_at, row_count, plate_count, audience, member_ids")
+      .select("id, path, file_name, updated_at, row_count, plate_count, audience, member_ids, updated_by")
       .eq("team", prof.team).order("created_at", { ascending: true }),
   ]);
   if (error) {
@@ -43,7 +43,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ files: [], missing });
   }
   const leaderId = (g as { leader_id?: string | null } | null)?.leader_id ?? null;
-  const mine = ((data ?? []) as FileRow[]).filter((f) => canSeeGroupFile({ audience: f.audience, memberIds: f.member_ids ?? [] }, uid, leaderId));
+  // 👥👥 اللي رفع الملف (مسئول تاني مثلاً) مابياخدوش تاني في «المجموعة كلها».
+  const mine = ((data ?? []) as FileRow[]).filter((f) => canSeeGroupFile({ audience: f.audience, memberIds: f.member_ids ?? [] }, uid, leaderId, f.updated_by ?? null));
   // العضو مايعرفش مين تاني بياخد الملف — اسمه وتاريخه وعدده بس
   const files: GroupFileMeta[] = mine.map((f) => ({
     id: f.id, fileName: f.file_name, updatedAt: f.updated_at, rowCount: f.row_count, plateCount: f.plate_count,

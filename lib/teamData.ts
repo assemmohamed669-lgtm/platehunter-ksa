@@ -9,11 +9,15 @@
  * غير مسئول، أو المفتاح مقفول ⇒ مافيش أي مربع بيظهر لأي حد.
  */
 
+import { isGroupLeader } from "./groupLeaders";
+
 /** سلوت التخزين المحلي للنسخة المنزّلة — منفصل عن سلوتات المندوب. */
 export const TEAM_DATA_SLOT = "team-data";
 
 export interface TeamDataSettings {
   leaderId: string | null;
+  /** 👥👥 المسئولين التانيين (٢٠ ديسمبر ٢٠٢٦) — بيرفعوا زي المسئول، وآخر واحد رفع يكسب عند الأعضاء. */
+  coLeaderIds?: readonly string[] | null;
   /** مفتاح المالك لكل مجموعة — الميزة متاحة للمجموعة دي أصلاً ولا لأ. */
   enabled: boolean;
   /**
@@ -31,7 +35,7 @@ export type TeamDataRole = "off" | "leader" | "member";
 
 export function teamDataRole(settings: TeamDataSettings | null, myId: string | null): TeamDataRole {
   if (!settings || !settings.enabled || !settings.leaderId || !myId) return "off";
-  return settings.leaderId === myId ? "leader" : "member";
+  return isGroupLeader({ leader_id: settings.leaderId, co_leader_ids: settings.coLeaderIds }, myId) ? "leader" : "member";
 }
 
 /**
@@ -141,12 +145,16 @@ export async function fetchTeamDataState(): Promise<TeamDataState> {
     if (!team) return off;
 
     const { data: gs } = await supabase
-      .from("group_settings").select("leader_id, shared_data_enabled, shared_data_open").eq("team", team).maybeSingle();
+      // «*» — 👥👥 عشان co_leader_ids ييجي، ومايفشلش لو group-co-leaders.sql لسه ماتشغّلش.
+      .from("group_settings").select("*").eq("team", team).maybeSingle();
     const g = gs as {
-      leader_id?: string | null; shared_data_enabled?: boolean; shared_data_open?: boolean;
+      leader_id?: string | null; co_leader_ids?: string[] | null; shared_data_enabled?: boolean; shared_data_open?: boolean;
     } | null;
     const settings = g
-      ? { leaderId: g.leader_id ?? null, enabled: !!g.shared_data_enabled, open: g.shared_data_open === true }
+      ? {
+        leaderId: g.leader_id ?? null, coLeaderIds: g.co_leader_ids ?? null,
+        enabled: !!g.shared_data_enabled, open: g.shared_data_open === true,
+      }
       : null;
     const role = teamDataRole(settings, myId);
     if (role === "off") return off;

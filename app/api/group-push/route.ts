@@ -36,7 +36,10 @@ export async function POST(req: NextRequest) {
   //    «*» عشان لو SQL المفاتيح الجديدة لسه ماتشغّلش الطلب مايفشلش (ويفضل زي الأول).
   const { data: gs } = await supabaseAdmin
     .from("group_settings").select("*").eq("team", team).maybeSingle();
-  const s = gs as { notify_enabled?: boolean; finds_leader_only?: boolean; leader_id?: string | null; notify_member_ids?: string[] | null } | null;
+  const s = gs as {
+    notify_enabled?: boolean; finds_leader_only?: boolean; leader_id?: string | null; notify_member_ids?: string[] | null;
+    co_leader_ids?: string[] | null;
+  } | null;
   if (!shouldSendFind(s)) {
     return NextResponse.json({ ok: true, sent: 0, skipped: "notifications-off" });
   }
@@ -50,6 +53,8 @@ export async function POST(req: NextRequest) {
     finderId: uid,
     mateIds: (mates ?? []).map((m: { id: string }) => m.id),
     leaderId: s?.leader_id ?? null,
+    // 👥👥 المسئولين التانيين — «للمسئول بس» بيوصلهم كمان
+    coLeaderIds: Array.isArray(s?.co_leader_ids) ? s.co_leader_ids : null,
     notifyEnabled: s?.notify_enabled !== false,
     findsLeaderOnly: s?.finds_leader_only === true && !!s?.leader_id,
     // 🧭 «إدارة مجموعتي»: أعضاء المسئول اختارهم (null = الكل زي الأول)

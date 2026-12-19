@@ -15,9 +15,14 @@
  *  - `lock_member_edit`     العضو مايعدّلش/يمسحش السجلات.
  *  - `finds_leader_only`    لقطة المطلوب بتوصل للمسئول بس (من السيرفر: سياسة `group_finds` + `/api/group-push`).
  * المسئول والأدمن والسوبر أدمن مابيتقفلش عليهم حاجة. سجلات العضو **مابتتمسحش** — بتستخبى بس وبتوصل للمسئول.
+ * 👥👥 «المسئول» = الأساسي أو أي مسئول تاني (`co_leader_ids` — `lib/groupLeaders.ts`).
  */
+import { groupLeaderIds, isGroupLeader } from "./groupLeaders";
+
 export interface GroupLockSettings {
   leader_id?: string | null;
+  /** 👥👥 المسئولين التانيين (٢٠ ديسمبر ٢٠٢٦) — نفس صلاحيات المسئول. */
+  co_leader_ids?: string[] | null;
   notify_enabled?: boolean | null;
   records_leader_only?: boolean | null;
   lock_member_records?: boolean | null;
@@ -38,7 +43,7 @@ export function memberLocks(
   me: { id: string; team: string | null; role?: string | null; isSuper?: boolean },
 ): MemberLocks {
   if (!s || !me.team || me.isSuper || me.role === "admin") return NO_LOCKS;
-  if (!s.leader_id || s.leader_id === me.id) return NO_LOCKS;
+  if (!s.leader_id || isGroupLeader(s, me.id)) return NO_LOCKS;
   return {
     records: s.lock_member_records === true,
     sort: s.lock_member_sort === true,
@@ -74,16 +79,19 @@ export function lockedCheckTabs(locks: MemberLocks): Set<"sheet" | "sort"> {
 
 // ── إشعار المطلوب ─────────────────────────────────────────────────────────
 
-/** مين يوصله إشعار الهاتف. «للمسئول بس» ⇒ المسئول (لو مش هو اللي لقاها)، وإلا زي الأول بالحرف. */
+/** مين يوصله إشعار الهاتف. «للمسئول بس» ⇒ المسئولين (غير اللي لقاها)، وإلا زي الأول بالحرف. */
 export function findAlertRecipients(o: {
   finderId: string; mateIds: string[]; leaderId: string | null | undefined;
+  /** 👥👥 المسئولين التانيين — بيوصلهم «للمسئول بس» زي الأساسي. */
+  coLeaderIds?: string[] | null;
   notifyEnabled: boolean; findsLeaderOnly: boolean;
   /** 🧭 أعضاء المسئول اختارهم من «إدارة مجموعتي» — null/مش مبعوت = كل الأعضاء زي الأول. */
   notifyMemberIds?: string[] | null;
 }): string[] {
   // المسئول لازم يكون لسه من أعضاء المجموعة — لو اتنقل لمجموعة تانية لقطات القديمة ماتوصلوش.
   if (o.findsLeaderOnly) {
-    return o.leaderId && o.leaderId !== o.finderId && o.mateIds.includes(o.leaderId) ? [o.leaderId] : [];
+    return groupLeaderIds({ leader_id: o.leaderId, co_leader_ids: o.coLeaderIds })
+      .filter((id) => id !== o.finderId && o.mateIds.includes(id));
   }
   if (!o.notifyEnabled) return [];
   const chosen = o.notifyMemberIds ? new Set(o.notifyMemberIds) : null;
@@ -98,7 +106,7 @@ export function shouldSendFind(s: GroupLockSettings | null | undefined): boolean
 
 /** لقطة زميل وصلت جوّه التطبيق — تظهر لي؟ («للمسئول بس» ⇒ للمسئول بس؛ السيرفر بيمنعها كمان.) */
 export function shouldShowFind(s: GroupLockSettings | null | undefined, myId: string): boolean {
-  if (s?.finds_leader_only === true && s.leader_id) return s.leader_id === myId;
+  if (s?.finds_leader_only === true && s.leader_id) return isGroupLeader(s, myId);
   if (Array.isArray(s?.notify_member_ids)) return s.notify_member_ids.includes(myId);
   return true;
 }

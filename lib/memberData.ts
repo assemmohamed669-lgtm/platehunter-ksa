@@ -9,6 +9,7 @@
  * (`/api/member-data`). الجدول والمخزن: `docs/sql/member-data.sql`.
  */
 import { teamStorageKey } from "./teamData";
+import { isGroupLeader, type LeaderFields } from "./groupLeaders";
 
 /** سلوت الملف على موبايل العضو (لوحده — مش سلوت داتا المجموعة). */
 export const MEMBER_DATA_SLOT = "member-data";
@@ -24,11 +25,11 @@ export function memberDataPath(team: string, agentId: string, fileName: string):
   return `${teamStorageKey(team)}/${agentId}.${EXTS.has(ext) ? ext : "xlsx"}`;
 }
 
-/** مسئول المجموعة دي (وصفحته مفتوحة) أو السوبر أدمن. */
-export function leaderAccess(group: { leader_id?: string | null; leader_page_enabled?: boolean | null } | null, uid: string, isSuper: boolean): boolean {
+/** مسئول المجموعة دي — الأساسي أو مسئول تاني (وصفحته مفتوحة) — أو السوبر أدمن. */
+export function leaderAccess(group: (LeaderFields & { leader_page_enabled?: boolean | null }) | null, uid: string, isSuper: boolean): boolean {
   if (!group) return false;
   if (isSuper) return true;
-  return group.leader_id === uid && group.leader_page_enabled === true;
+  return isGroupLeader(group, uid) && group.leader_page_enabled === true;
 }
 
 export type MemberAction =

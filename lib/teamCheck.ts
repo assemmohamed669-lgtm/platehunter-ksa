@@ -61,10 +61,11 @@ export async function fetchTeamCheckState(): Promise<TeamCheckState> {
     if (!team) return off;
 
     const { data: gs } = await supabase
-      .from("group_settings").select("leader_id, shared_check_enabled").eq("team", team).maybeSingle();
-    const g = gs as { leader_id?: string | null; shared_check_enabled?: boolean } | null;
+      // «*» — 👥👥 عشان co_leader_ids ييجي: المسئول التاني بيرفع (ومابيستقبلش — ملفه مابيتمسحش)، وآخر واحد رفع يكسب.
+      .from("group_settings").select("*").eq("team", team).maybeSingle();
+    const g = gs as { leader_id?: string | null; co_leader_ids?: string[] | null; shared_check_enabled?: boolean } | null;
     const role = teamDataRole(
-      g ? { leaderId: g.leader_id ?? null, enabled: !!g.shared_check_enabled } : null,
+      g ? { leaderId: g.leader_id ?? null, coLeaderIds: g.co_leader_ids ?? null, enabled: !!g.shared_check_enabled } : null,
       myId,
     );
     if (role === "off") return off;

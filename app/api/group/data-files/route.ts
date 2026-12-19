@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { leaderAccess } from "@/lib/memberData";
+import { isGroupLeader, type LeaderFields } from "@/lib/groupLeaders";
 import { planGroupFileAction, GROUP_FILES_BUCKET, type GroupFileMeta } from "@/lib/groupDataFiles";
 
 export const dynamic = "force-dynamic";
@@ -49,12 +50,14 @@ async function guard(req: NextRequest, team: string) {
   const who = await caller(req);
   if (!who) return { res: NextResponse.json({ error: "مفيش جلسة." }, { status: 401 }) };
   if (!team) return { res: NextResponse.json({ error: "المجموعة مطلوبة." }, { status: 400 }) };
-  const { data: g } = await supabaseAdmin.from("group_settings").select("team, leader_id, leader_page_enabled").eq("team", team).maybeSingle();
-  const group = g as { leader_id?: string | null; leader_page_enabled?: boolean | null } | null;
+  // «*» — 👥👥 عشان co_leader_ids (المسئولين التانيين) ييجي، ومايفشلش لو group-co-leaders.sql لسه ماتشغّلش.
+  const { data: g } = await supabaseAdmin.from("group_settings").select("*").eq("team", team).maybeSingle();
+  const group = g as (LeaderFields & { leader_page_enabled?: boolean | null }) | null;
   if (!leaderAccess(group, who.uid, who.isSuper)) {
     return { res: NextResponse.json({ error: "دي لمسئول المجموعة بس." }, { status: 403 }) };
   }
-  return { who, leaderId: group?.leader_id ?? null };
+  // «(انت)» في قايمة الأعضاء: المسئول اللي فاتح (أساسي أو تاني)؛ السوبر أدمن بيشوف الأساسي زي الأول.
+  return { who, leaderId: isGroupLeader(group, who.uid) ? who.uid : (group?.leader_id ?? null) };
 }
 
 type FileRow = {
