@@ -47,10 +47,11 @@ describe("الطابور بالترتيب", () => {
   });
 });
 
-describe("المقطع بيتمسح من الموبايل بعد ما لوحاته كلها تتصدّر", () => {
+describe("المقطع بيتمسح من الموبايل بعد ما لوحاته كلها تتصدّر — بعد سؤال المندوب", () => {
   const ex = fn("const exportToRecords = async () => {", "const copyAll = async");
-  it("كل اللوحات اتحفظت ⇒ مسح المقطع (صوته ولوحاته) — اللي فشل ⇒ المقطع يفضل", () => {
-    expect(ex).toMatch(/if \(left\.length === 0\) \{[\s\S]*?if \(exportClipId\) await deleteClip\(exportClipId\);/);
+  // 🔁 المالك (١٩ ديسمبر ٢٠٢٦): «تصدير المقطع الواحد بردو يسال المندوب لو عايز يمسح المقطع او يسيبو علشان يشاركه»
+  it("كل اللوحات اتحفظت ⇒ سؤال: نعم ⇒ مسح المقطع (صوته ولوحاته) · لأ ⇒ يفضل — اللي فشل ⇒ المقطع يفضل من غير سؤال", () => {
+    expect(ex).toMatch(/if \(left\.length === 0\) \{[\s\S]*?if \(exportClipId && window\.confirm\(deleteAfterExportQuestion\(1\)\)\) \{\s*await deleteClip\(exportClipId\);/);
     const iSave = ex.indexOf("await saveTableToClip(left, { exported: saved.size, clipId: exportClipId });");
     const iDel = ex.indexOf("await deleteClip(exportClipId)");
     expect(iSave).toBeGreaterThan(0);

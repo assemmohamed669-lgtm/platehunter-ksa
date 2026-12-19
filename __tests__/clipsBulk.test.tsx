@@ -211,11 +211,20 @@ describe("مسح كل المقاطع — رسالة تأكيد", () => {
     expect(msg).not.toMatch(/⚠️/);
   });
 
-  it("سؤال بعد التصدير: تمسح المقاطع اللي اتفرّغت ولا تفضل", () => {
+  it("سؤال بعد التصدير: تمسح المقاطع اللي اتفرّغت ولا تفضل (عشان يشاركها)", () => {
     const q = deleteAfterExportQuestion(3);
     expect(q).toMatch(/3 مقطع/);
     expect(q).toMatch(/تمسح/);
+    expect(q).toMatch(/تشارك/);
     expect(q).toMatch(/بإيدك/);
+  });
+
+  it("مقطع واحد ⇒ السؤال بالمفرد: «المقطع الصوتي ده» ويفضل عشان يشاركه", () => {
+    const q = deleteAfterExportQuestion(1);
+    expect(q).toMatch(/تمسح المقطع الصوتي ده/);
+    expect(q).toMatch(/تشاركه/);
+    expect(q).toMatch(/بإيدك/);
+    expect(q).not.toMatch(/1 مقطع/);
   });
 });
 
@@ -376,8 +385,15 @@ describe("BatchPage — التوصيل", () => {
     const ex = BATCH.slice(BATCH.indexOf("const exportToRecords"), BATCH.indexOf("const copyAll"));
     expect(ex).toMatch(/window\.confirm\(deleteAfterExportQuestion\(/);
     expect(ex).toMatch(/await deleteClips\(/);
-    // التصدير العادي (مقطع واحد) زي ما هو
-    expect(ex).toMatch(/if \(exportClipId\) await deleteClip\(exportClipId\);/);
+  });
+
+  it("تصدير المقطع الواحد كمان بيسأل (المالك ١٩ ديسمبر: «يسيبو علشان يشاركه»)", () => {
+    const ex = BATCH.slice(BATCH.indexOf("const exportToRecords"), BATCH.indexOf("const copyAll"));
+    expect(ex).toMatch(/if \(exportClipId && window\.confirm\(deleteAfterExportQuestion\(1\)\)\) \{/);
+    // مابقاش فيه مسح من غير سؤال
+    expect(ex).not.toMatch(/if \(exportClipId\) await deleteClip\(exportClipId\);/);
+    // لأ ⇒ رسالة إن المقطع لسه موجود ويقدر يشاركه
+    expect(ex).toMatch(/المقطع لسه على الموبايل/);
   });
 
   it("«مشاركة التسجيل» لجدول الكل بترتيب المقاطع", () => {
