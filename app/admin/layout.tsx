@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { applyOverlayScrollFix, overlayScrollFixFor } from "@/lib/overlayScrollFix";
 import { useRouter } from "next/navigation";
 import { ShieldCheck, LogOut, ArrowRight } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
@@ -20,7 +21,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
       const { data: profile } = await supabase
         .from("profiles")
-        .select("role")
+        .select("role, is_super")
         .eq("id", userId)
         .single();
 
@@ -28,6 +29,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         router.replace("/registration");
         return;
       }
+      // 📜 نافذة «مستخدم جديد» وباقي النوافذ: السكرول مايحرّكش القايمة اللي وراها (`lib/overlayScrollFix.ts`)
+      applyOverlayScrollFix(overlayScrollFixFor((profile as { is_super?: boolean }).is_super === true));
       setChecking(false);
     }
     checkAdmin();
