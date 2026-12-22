@@ -430,6 +430,21 @@ html[data-hide-loc="1"] .leaflet-container {
   display: none !important;
 }
 
+/* 📜 السكرول جوّه القايمة الجانبية والنوافذ مايحرّكش الصفحة اللي وراها (المالك ٢١ ديسمبر ٢٠٢٦ — lib/overlayScrollFix.ts).
+   ١. مربع السكرول جوّه حاجة ثابتة (القايمة / نافذة) لما يوصل لآخره مايكمّلش على الصفحة.
+   ٢. طول ما فيه خلفية مفتوحة (fixed inset-0) الصفحة اللي وراها ثابتة — وبترجع مكانها بالظبط لما تتقفل. */
+html[data-overlay-scroll-fix="1"] .fixed .overflow-y-auto,
+html[data-overlay-scroll-fix="1"] .fixed .overflow-auto,
+html[data-overlay-scroll-fix="1"] .fixed.overflow-y-auto,
+html[data-overlay-scroll-fix="1"] .fixed.overflow-auto {
+  overscroll-behavior: contain;
+}
+html[data-overlay-scroll-fix="1"]:has(.fixed.inset-0:not(.pointer-events-none)),
+html[data-overlay-scroll-fix="1"]:has(.fixed.inset-0:not(.pointer-events-none)) body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 /*
  * 🧮 المجمّع (`components/mujammaa`) — كلاسات صفحة المعمل (`plate-voice-lab/client/src/index.css`)
  * بقيمها، **محبوسة جوّه `.mj-root`** ومحطوطة في طبقة components زي المعمل بالظبط: الأدوات
