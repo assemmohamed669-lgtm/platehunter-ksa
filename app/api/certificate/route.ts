@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifySession, rateLimit } from "@/lib/apiAuth";
-import { getDriveAccessToken, driveSearch, type DriveFile } from "@/lib/gdrive";
+import { getDriveAccessToken, driveSearch, driveDownloadPdf, type DriveFile } from "@/lib/gdrive";
 import { looksLikeChassis, looksLikeCertNumber, certSearchToken, plateDigitForms, matchCertFiles } from "@/lib/certificateMatch";
 import { certAccessOf } from "@/lib/certAccessStore";
 import { certSourcesFor, CERT_SOURCE_TABLES, type CertSource } from "@/lib/certPrivate";
 import { findParsedCerts } from "@/lib/certDailyStore";
 import { bankPlateToArabic, normalizePlate } from "@/lib/plateParser";
+import { CERT_INSIDE_FOR_ALL, findInsideCerts, insidePlateKey } from "@/lib/certInside";
+import { extractPdfText } from "@/lib/pdfText";
+import { isSuperUser } from "@/lib/superUser";
+
+/** البحث جوّه الشهادة بيفتح كام ملف — محتاج وقت أكتر من البحث بالاسم. */
+export const maxDuration = 60;
 
 /**
  * 🔎 الشهايد اللي اتقرت من جوّه الملف (`cert_daily`) — المالك (١٩ نوفمبر ٢٠٢٦): «رعب4925 ببحث عليها … مش موجوده».
@@ -69,10 +75,12 @@ export async function GET(req: NextRequest) {
   let scanned = 0;           // كام PDF رجع من درايف قبل الفلترة — للتشخيص
   let mode = "plate";
   let anyToken = false;
+  const tokens: string[] = [];
   for (const source of sources) {
     const token = await getDriveAccessToken(source);
     if (!token) continue;
     anyToken = true;
+    tokens.push(token);
     const r = await searchOne(q, token);
     if (!r) return NextResponse.json({ found: false, results: [] });
     mode = r.mode;
@@ -82,8 +90,29 @@ export async function GET(req: NextRequest) {
   }
   if (!anyToken) return NextResponse.json({ found: false, results: [], error: "drive_unavailable" });
 
+  // 🔎 لوحة كاملة ومالقينهاش بالاسم ولا في المقري ⇒ ندوّر باللوحة **جوّه** الشهايد (`lib/certInside.ts`، المالك ٢٦
+  //    ديسمبر ٢٠٢٦: «برقم اللوحه مش بتظهر بس برقم الشهادة هيا اللي بتظهر»). السوبر أدمن الأول.
+  let inside: { candidates: number; unread: number } | undefined;
+  if (mode === "plate" && !files.length && insidePlateKey(q) && (CERT_INSIDE_FOR_ALL || await isSuperUser(userId))) {
+    inside = { candidates: 0, unread: 0 };
+    for (const token of tokens) {
+      const r = await findInsideCerts<DriveFile>(q, {
+        search: (dq) => driveSearch(dq, token, { maxFiles: 50 }),
+        download: async (id) => {
+          const buf = await driveDownloadPdf(id, token, { timeoutMs: 15_000, maxBytes: 15 * 1024 * 1024 });
+          return buf ? new Uint8Array(buf) : null;
+        },
+        extractText: extractPdfText,
+      }).catch(() => null);
+      if (!r) continue;
+      inside.candidates += r.candidates;
+      inside.unread += r.unread;
+      for (const f of r.files) if (!files.some((x) => x.id === f.id)) files.push(f);
+    }
+  }
+
   const results = files.map((f) => ({ id: f.id, name: f.name, link: f.webViewLink ?? null }));
   // `scanned` و`mode` بيفرّقوا بين «درايف رجع ملفات بس مفيش مطابق» و«درايف
   // مارجّعش حاجة أصلاً» — الاتنين كانوا بيظهروا للمندوب «مفيش شهادة».
-  return NextResponse.json({ found: results.length > 0, results, scanned, mode });
+  return NextResponse.json({ found: results.length > 0, results, scanned, mode, ...(inside ? { inside } : {}) });
 }
