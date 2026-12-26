@@ -10,6 +10,8 @@ export interface CertSearch {
   results: CertResult[];
   /** كام PDF رجع من درايف قبل الفلترة (تشخيص). */
   scanned: number;
+  /** 🔎 بحثنا باللوحة جوّه الشهايد (`lib/certInside.ts`): كام مرشّحة، وكام ماتقرتش. */
+  inside?: { candidates: number; unread: number };
   /** سبب الفشل لو فيه — مش «مفيش نتيجة». */
   error?: string;
 }
@@ -35,6 +37,7 @@ export async function findCertificate(q: string): Promise<CertSearch> {
     return {
       results: Array.isArray(d?.results) ? d.results : [],
       scanned: Number(d?.scanned ?? 0),
+      ...(d?.inside ? { inside: { candidates: Number(d.inside.candidates ?? 0), unread: Number(d.inside.unread ?? 0) } } : {}),
     };
   } catch {
     return empty("مافيش اتصال بالإنترنت.");

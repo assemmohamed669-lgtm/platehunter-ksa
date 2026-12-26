@@ -16,14 +16,14 @@ export default function CertificateSearch() {
   const [results, setResults] = useState<CertResult[]>([]);
   const [action, setAction] = useState<string | null>(null);   // "<id>:open" | "<id>:share"
   // سبب عدم ظهور نتيجة — قبل كده كل الأسباب كانت بتظهر «مفيش شهادة».
-  const [info, setInfo] = useState<Pick<CertSearch, "scanned" | "error"> | null>(null);
+  const [info, setInfo] = useState<Pick<CertSearch, "scanned" | "error" | "inside"> | null>(null);
 
   async function search() {
     if (!q.trim() || busy) return;
     setBusy(true); setRan(false); setInfo(null);
     const r = await findCertificate(q.trim());
     setResults(r.results);
-    setInfo({ scanned: r.scanned, error: r.error });
+    setInfo({ scanned: r.scanned, error: r.error, inside: r.inside });
     setRan(true); setBusy(false);
   }
   async function doOpen(c: CertResult) {
@@ -69,7 +69,8 @@ export default function CertificateSearch() {
             مفيش شهادة للرقم ده.
             {info && (
               <span className="text-muted/70">
-                {" "}(درايف رجّع {info.scanned} ملف)
+                {" "}(درايف رجّع {info.scanned} ملف
+                {info.inside && <> · جوّه الشهايد {info.inside.candidates}{info.inside.unread > 0 && <>، منهم {info.inside.unread} ماتقرتش</>}</>})
               </span>
             )}
           </p>
