@@ -10,7 +10,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin, verifyAdminContext } from "@/lib/supabaseAdmin";
 import { sendPush, fcmConfigured } from "@/lib/fcm";
-import { buildCertPushText, likeExact } from "@/lib/certPush";
+import { buildCertPushText, certPushPreview, CERT_PUSH_DUPES_FOR_ALL, likeExact } from "@/lib/certPush";
+import { certBatchDupes } from "@/lib/certPushStore";
 import { riyadhDayStart } from "@/lib/certDaily";
 import { cleanEmail } from "@/lib/cleanEmail";
 
@@ -48,10 +49,13 @@ export async function POST(req: NextRequest) {
   };
 
   // شهايد النهارده (أسامي الشركات بس) — لو مفيش، إشعار تجربة بشركة وهمية
-  const today = riyadhDayStart(new Date()).day;
+  const { day: today, startIso } = riyadhDayStart(new Date());
   const { data: rows } = await supabaseAdmin.from("cert_daily").select("uploader").eq("day", today).limit(1000);
   const uploaders = ((rows ?? []) as { uploader?: string }[]).map((r) => r.uploader ?? "");
-  const text = buildCertPushText(uploaders.length ? uploaders : ["تجربة"]);
+  // 🔁 على أجهزته هو ⇒ الشكل الجديد اللي فيه المكرر (المالك ٢٦ ديسمبر ٢٠٢٦)؛ حساب تاني ⇒ اللي المناديب بيشوفوه
+  const preview = CERT_PUSH_DUPES_FOR_ALL || !email
+    ? await certBatchDupes("cert_daily", startIso, new Date().toISOString()).then(certPushPreview).catch(() => null) : null;
+  const text = preview ?? buildCertPushText(uploaders.length ? uploaders : ["تجربة"]);
 
   const r = await sendPush(tokens, {
     title: `🧪 تجربة — ${text.title}`,

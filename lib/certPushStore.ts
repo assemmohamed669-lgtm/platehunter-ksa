@@ -9,9 +9,42 @@
 import { supabaseAdmin } from "./supabaseAdmin";
 import { sendPush } from "./fcm";
 import { riyadhDayStart } from "./certDaily";
-import { certPushTick, type CertPushResult, type SubscriberRow } from "./certPush";
+import {
+  certPushTick, certDupeKey, countCertDupes, CERT_PUSH_DUPES_FOR_ALL, type CertPushResult, type CertPushRow, type SubscriberRow,
+} from "./certPush";
 import { CERT_SOURCE_TABLES, CERT_PUSH_STATE_TABLES, pushAudience, type CertSource } from "./certPrivate";
 import { certAccessMap } from "./certAccessStore";
+
+interface DupeDbRow { plate?: string | null; cert_date?: string | null; bank?: string | null }
+const toRow = (r: DupeDbRow): CertPushRow => ({ plate: r.plate ?? "", certDate: r.cert_date ?? "", bank: r.bank ?? "" });
+
+/** 🔁 شركات شهايد الدفعة (بعد `afterIso` لحد `untilIso`) وكام واحدة فيها نزلت قبل كده في نفس الجدول. */
+export async function certBatchDupes(certTable: string, afterIso: string, untilIso: string): Promise<{ banks: string[]; dupes: number }> {
+  const rows: CertPushRow[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabaseAdmin.from(certTable).select("plate, cert_date, bank")
+      .gt("created_at", afterIso).lte("created_at", untilIso)
+      .order("created_at", { ascending: true }).order("file_id", { ascending: true }).range(from, from + 999);
+    if (error) throw new Error(error.message);
+    const page = (data ?? []) as DupeDbRow[];
+    rows.push(...page.map(toRow));
+    if (page.length < 1000) break;
+  }
+  const plates = [...new Set(rows.filter(certDupeKey).map((r) => r.plate))];
+  const earlier = new Set<string>();
+  for (let i = 0; i < plates.length; i += 100) {
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabaseAdmin.from(certTable).select("plate, cert_date, bank")
+        .in("plate", plates.slice(i, i + 100)).lte("created_at", afterIso)
+        .order("created_at", { ascending: true }).order("file_id", { ascending: true }).range(from, from + 999);
+      if (error) throw new Error(error.message);
+      const page = (data ?? []) as DupeDbRow[];
+      for (const r of page) earlier.add(certDupeKey(toRow(r)));
+      if (page.length < 1000) break;
+    }
+  }
+  return { banks: rows.map((r) => r.bank), dupes: countCertDupes(rows, earlier) };
+}
 
 export async function runCertPush(source: CertSource = "main"): Promise<CertPushResult> {
   const certTable = CERT_SOURCE_TABLES[source];
@@ -62,17 +95,36 @@ export async function runCertPush(source: CertSource = "main"): Promise<CertPush
       if (error) throw new Error(error.message);
       // القايمة فاضية/مش موجودة ⇒ القديم لكل المشتركين زي الأول، والجديد لحد
       const access = await certAccessMap();
-      const out: { url: string; tokens: string[] }[] = [];
-      for (const { url, ids } of pushAudience((data ?? []) as (SubscriberRow & { id: string })[], today, source, access)) {
+      const out: { url: string; tokens: string[]; dupes: boolean }[] = [];
+      const people = (data ?? []) as (SubscriberRow & { id: string })[];
+      // 🔁 النص اللي فيه المكرر: السوبر أدمن الأول (والباقي النص القديم بالحرف)
+      const withDupes = new Set(people.filter((p) => CERT_PUSH_DUPES_FOR_ALL || p.is_super === true).map((p) => p.id));
+      const groups = pushAudience(people, today, source, access).flatMap(({ url, ids }) => [
+        { url, ids: ids.filter((id) => !withDupes.has(id)), dupes: false },
+        { url, ids: ids.filter((id) => withDupes.has(id)), dupes: true },
+      ]).filter((g) => g.ids.length);
+      for (const { url, ids, dupes } of groups) {
         const tokens: string[] = [];
         for (let i = 0; i < ids.length; i += 200) {
           const { data: t } = await supabaseAdmin.from("device_tokens").select("token").in("agent_id", ids.slice(i, i + 200));
           tokens.push(...((t ?? []) as { token: string }[]).map((x) => x.token));
         }
-        out.push({ url, tokens });
+        out.push({ url, tokens, dupes });
       }
       return out;
     },
+
+    batch: (afterIso, untilIso) => certBatchDupes(certTable, afterIso, untilIso),
+
+    // الانتظار بيأخّر إشعار **الكل** (علامة واحدة) ⇒ مابيشتغلش غير لما الميزة تبقى للكل
+    ...(CERT_PUSH_DUPES_FOR_ALL ? {
+      async unread(afterIso: string, untilIso: string) {
+        const { count, error } = await supabaseAdmin.from(certTable).select("file_id", { count: "exact", head: true })
+          .gt("created_at", afterIso).lte("created_at", untilIso).eq("parsed", false);
+        if (error) throw new Error(error.message);
+        return count ?? 0;
+      },
+    } : {}),
 
     send: sendPush,
     async dropDead(tokens) { await supabaseAdmin.from("device_tokens").delete().in("token", tokens); },

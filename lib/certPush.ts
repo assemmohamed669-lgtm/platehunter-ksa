@@ -53,6 +53,54 @@ export function buildCertPushText(uploaders: string[]): { title: string; body: s
   };
 }
 
+/**
+ * 🔁 **المكرر** — المالك (٢٦ ديسمبر ٢٠٢٦): «في اشعار محمد يطلع اشعار انه نزل 182 منهم 43 مكررين بس طبعا ميذكرش من عند
+ * مين». نفس الشهادة بتترفع كذا مرة (٤٢ دفعة من ٧٠ كان فيها مكرر)، وكانت بتتحسب «جديدة» كل مرة.
+ * السطر التاني هنا **أسامي الشركات** من جوّه الشهايد — القديم كان بيكتب إيميل اللي رفع.
+ * false = السوبر أدمن بس (لحد ما المالك يجرّب)؛ المندوب بياخد النص القديم بالحرف.
+ */
+export const CERT_PUSH_DUPES_FOR_ALL = false;
+/** أقصى انتظار لدفعة كبيرة لسه بتتقري (من آخر شهادة نزلت) — بعده بيتبعت، واللي ماتقراش بيتحسب جديد. */
+export const CERT_PUSH_READ_WAIT_MS = 20 * 60_000;
+
+export interface CertPushRow { plate: string; certDate: string; bank: string }
+
+/** نفس الشهادة = نفس اللوحة + تاريخ الإصدار + الشركة (اتجددت ⇒ تاريخ تاني ⇒ جديدة). "" لو ماتقرتش. */
+export function certDupeKey(r: CertPushRow): string {
+  return r.plate && r.certDate ? `${r.plate}|${r.certDate}|${r.bank}` : "";
+}
+
+/** كام شهادة في الدفعة نزلت قبل كده (`earlier`) أو اتكررت جوّه الدفعة نفسها. اللي ماتقرتش ⇒ جديدة دايماً. */
+export function countCertDupes(rows: readonly CertPushRow[], earlier: ReadonlySet<string>): number {
+  const seen = new Set<string>();
+  let n = 0;
+  for (const r of rows) {
+    const k = certDupeKey(r);
+    if (!k) continue;
+    if (earlier.has(k) || seen.has(k)) n++;
+    seen.add(k);
+  }
+  return n;
+}
+
+/** «📄 نزل ١٨٢ شهادة · منهم ٤٣ مكررين» — null لو كلهم مكررين (مفيش جديد يتقال). */
+export function buildCertPushDupeText(banks: string[], dupes: number): { title: string; body: string } | null {
+  if (dupes >= banks.length) return null;
+  const { title, body } = buildCertPushText(banks);
+  if (!dupes) return { title, body };
+  return { title: `📄 نزل ${ar(banks.length)} شهادة · منهم ${dupes === 1 ? "واحدة مكررة" : `${ar(dupes)} مكررين`}`, body };
+}
+
+/** 🧪 نص زرار التجربة بالشكل الجديد: شهايد النهارده الحقيقية، ومثال المالك لو مفيش. */
+export function certPushPreview(b: { banks: string[]; dupes: number }): { title: string; body: string } {
+  if (!b.banks.length) {
+    const t = buildCertPushDupeText([...Array(120).fill("بنك الرياض"), ...Array(62).fill("تمويل الاولى")], 43);
+    return { title: t?.title ?? "", body: `${t?.body ?? ""} (مثال)` };
+  }
+  return buildCertPushDupeText(b.banks, b.dupes)
+    ?? { title: `📄 نزل ${ar(b.banks.length)} شهادة كلهم مكررين (مايتبعتش إشعار)`, body: buildCertPushText(b.banks).body };
+}
+
 export interface SubscriberRow {
   role?: string | null;
   is_active?: boolean | null;
@@ -91,7 +139,12 @@ export interface CertPushDeps {
   /** بياخد العلامة لو لسه زي ما قريناها (وإلا دورة تانية سبقت) ⇒ true. */
   claim(prev: string | null, next: string): Promise<boolean>;
   uploadersBetween(afterIso: string, untilIso: string): Promise<string[]>;
-  recipients(today: string): Promise<{ url: string; tokens: string[] }[]>;
+  /** `dupes` = المجموعة دي بتاخد النص اللي فيه المكرر. */
+  recipients(today: string): Promise<{ url: string; tokens: string[]; dupes?: boolean }[]>;
+  /** شركات شهايد الدفعة وكام واحدة مكررة — بيتسأل بس لو فيه مجموعة `dupes`. */
+  batch?(afterIso: string, untilIso: string): Promise<{ banks: string[]; dupes: number }>;
+  /** كام شهادة في الدفعة لسه ماتقرتش — لو موجودة الإشعار بيستناهم (لحد `CERT_PUSH_READ_WAIT_MS`). */
+  unread?(afterIso: string, untilIso: string): Promise<number>;
   send(tokens: string[], p: PushPayload): Promise<PushResult>;
   dropDead(tokens: string[]): Promise<void>;
 }
@@ -105,6 +158,8 @@ export async function certPushTick(d: CertPushDeps): Promise<CertPushResult> {
   const last = await d.readMark();
   const decision = decideCertPush({ last, newest: await d.newest(today), now: d.now() });
   if (decision.action === "wait" || decision.action === "none") return { action: decision.action };
+  if (decision.action === "send" && d.unread && d.now().getTime() - Date.parse(decision.mark) < CERT_PUSH_READ_WAIT_MS
+    && (await d.unread(last as string, decision.mark).catch(() => 0)) > 0) return { action: "wait" };
   if (!(await d.claim(last, decision.mark))) return { action: "busy" };
   if (decision.action === "init") return { action: "init" };
 
@@ -112,11 +167,17 @@ export async function certPushTick(d: CertPushDeps): Promise<CertPushResult> {
   if (uploaders.length === 0) return { action: "none" };
   const text = buildCertPushText(uploaders);
   let devices = 0, sent = 0;
-  for (const g of await d.recipients(today)) {
+  const groups = await d.recipients(today);
+  // حساب المكرر وقع ⇒ النص القديم — الإشعار مايضيعش (العلامة اتاخدت خلاص)
+  const batch = d.batch && groups.some((g) => g.dupes && g.tokens.length)
+    ? await d.batch(last as string, decision.mark).catch(() => null) : null;
+  for (const g of groups) {
     if (!g.tokens.length) continue;
+    const t = g.dupes && batch ? buildCertPushDupeText(batch.banks, batch.dupes) : text;
+    if (!t) continue;
     devices += g.tokens.length;
     const r = await d.send(g.tokens, {
-      title: text.title, body: text.body,
+      title: t.title, body: t.body,
       data: { url: g.url, kind: "certs", count: String(text.count) },
     });
     sent += r.sent;
