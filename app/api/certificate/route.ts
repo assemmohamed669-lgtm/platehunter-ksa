@@ -9,6 +9,9 @@ import { bankPlateToArabic, normalizePlate } from "@/lib/plateParser";
 import { CERT_INSIDE_FOR_ALL, insidePlateKey, type InsideItem } from "@/lib/certInside";
 import { deepFindCerts } from "@/lib/certInsideDrive";
 import { isSuperUser } from "@/lib/superUser";
+import { SAFROT_SHARED_ONLY } from "@/lib/safrot";
+import { seesSafrot } from "@/lib/safrotAccess";
+import { safrotFind } from "@/lib/safrotStore";
 
 /** البحث جوّه الشهادة بيفتح كام ملف — محتاج وقت أكتر من البحث بالاسم. */
 export const maxDuration = 60;
@@ -18,37 +21,42 @@ export const maxDuration = 60;
  * أغلب الملفات اسمها رقم عقد («REPO-301-…») فالبحث بالاسم في درايف مايلاقيهاش، بس لوحتها متقرية من جوّاها.
  */
 async function parsedHits(q: string, source: CertSource): Promise<InsideItem[]> {
-  const table = source === "main" ? undefined : CERT_SOURCE_TABLES[source];
-  const find = (query: { plate?: string; digits?: string; vin?: string }) => (table ? findParsedCerts(query, table) : findParsedCerts(query));
-  if (looksLikeChassis(q)) return find({ vin: q.trim().toUpperCase() });
-  if (looksLikeCertNumber(q)) return [];
+  const query = parsedQuery(q);
+  if (!query) return [];
+  return source === "main" ? findParsedCerts(query) : findParsedCerts(query, CERT_SOURCE_TABLES[source]);
+}
+
+/** بندوّر بإيه في الشهايد المقرية: الشاص، أو اللوحة كلها، أو أرقامها بس. رقم شهادة ⇒ null. */
+function parsedQuery(q: string): { plate?: string; digits?: string; vin?: string } | null {
+  if (looksLikeChassis(q)) return { vin: q.trim().toUpperCase() };
+  if (looksLikeCertNumber(q)) return null;
   const key = normalizePlate(bankPlateToArabic(q));
-  if (!key) return [];
   const digits = key.replace(/\D/g, "");
-  if (!digits) return [];
-  return key.replace(/\d/g, "") ? find({ plate: key }) : find({ digits });
+  if (!digits) return null;
+  return key.replace(/\d/g, "") ? { plate: key } : { digits };
 }
 
 // يهرب علامة التنصيص المفردة في استعلام درايف.
 function esc(s: string): string { return s.replace(/'/g, "\\'"); }
 
-/** نفس البحث بالظبط على حساب درايف واحد. */
-async function searchOne(q: string, token: string): Promise<{ files: DriveFile[]; scanned: number; mode: string } | null> {
+/** نفس البحث بالظبط على حساب درايف واحد. `only` = شرط زيادة في السؤال. */
+async function searchOne(q: string, token: string, only = ""): Promise<{ files: DriveFile[]; scanned: number; mode: string } | null> {
+  const pdf = `mimeType='application/pdf'${only ? ` and ${only}` : ""}`;
   if (looksLikeChassis(q)) {
     // هيكل (VIN) — بحث بالمحتوى (فريد ومباشر).
-    const files = await driveSearch(`fullText contains '${esc(q)}' and mimeType='application/pdf'`, token);
+    const files = await driveSearch(`fullText contains '${esc(q)}' and ${pdf}`, token);
     return { files, scanned: files.length, mode: "chassis" };
   }
   if (looksLikeCertNumber(q)) {
     // رقم شهادة (REPO/CRN أو أرقام ملزوقة) — نبحث بالتوكن المناسب (آخر ٨ للملزوق).
     const tok = certSearchToken(q);
-    const files = await driveSearch(`fullText contains '${esc(tok)}' and mimeType='application/pdf'`, token);
+    const files = await driveSearch(`fullText contains '${esc(tok)}' and ${pdf}`, token);
     return { files, scanned: files.length, mode: "cert" };
   }
   // الأرقام بكل أشكالها («0076» / «76») — البنك بينزلها من غير الأصفار والمندوب بيها
   const forms = plateDigitForms(q);
   if (!forms.length) return null;
-  const all = await driveSearch(`(${forms.map((d) => `name contains '${esc(d)}'`).join(" or ")}) and mimeType='application/pdf'`, token);
+  const all = await driveSearch(`(${forms.map((d) => `name contains '${esc(d)}'`).join(" or ")}) and ${pdf}`, token);
   return { files: matchCertFiles(q, all), scanned: all.length, mode: "plate" };
 }
 
@@ -70,7 +78,8 @@ export async function GET(req: NextRequest) {
 
   // 🔒 الشهايد الخاصة (`lib/certPrivate.ts`): المختار بيدوّر في الحساب التاني كمان أو لوحده حسب وضعه.
   //    اللي مش في القايمة ⇒ الحساب القديم بس زي الأول بالظبط.
-  const sources = certSourcesFor(await certAccessOf(userId));
+  const access = await certAccessOf(userId);
+  const sources = certSourcesFor(access);
   const files: (DriveFile & InsideItem)[] = [];
   let scanned = 0;           // كام PDF رجع من درايف قبل الفلترة — للتشخيص
   let mode = "plate";
@@ -89,6 +98,18 @@ export async function GET(req: NextRequest) {
     for (const f of await parsedHits(q, source)) if (!files.some((x) => x.id === f.id)) files.push(f);
   }
   if (!anyToken) return NextResponse.json({ found: false, results: [], error: "drive_unavailable" });
+
+  // 📧 سفروت (`lib/safrot.ts`): المقرية اللي مش عند محمد. مالقيناش في أي حتة ⇒ أرشيفه على درايف (المتشارك معاه بس)
+  if (await seesSafrot(userId, access)) {
+    const query = parsedQuery(q);
+    for (const f of query ? await safrotFind(query) : []) if (!files.some((x) => x.id === f.id)) files.push({ id: f.id, name: f.name, issued: f.issued });
+    const token = files.length ? null : await getDriveAccessToken("safrot");
+    if (token) {
+      const r = await searchOne(q, token, SAFROT_SHARED_ONLY).catch(() => null);
+      files.push(...(r?.files ?? []));
+      if (r?.files.length) tokens.push(token);
+    }
+  }
 
   // 🔎 لوحة كاملة ⇒ ندوّر باللوحة **جوّه** الشهايد كمان (`lib/certInside.ts`، المالك ٢٦ ديسمبر ٢٠٢٦: «برقم اللوحه مش
   //    بتظهر بس برقم الشهادة»)، حتى لو لقينا واحدة — ممكن تكون اتجددت والأحدث اسمها رقم شهادة. والأحدث إصداراً الأول

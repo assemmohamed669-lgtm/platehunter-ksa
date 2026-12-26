@@ -14,12 +14,16 @@
 import type { DailyCertEntry } from "./certDaily";
 import type { CertBatchResult, CertHit } from "./certBatch";
 import { isActiveSubscriber, certPushUrl, type SubscriberRow } from "./certPush";
+import { SAFROT_FOR_ALL, SAFROT_TABLE } from "./safrot";
 
-export type CertSource = "main" | "private";
+/** `safrot` = إيميل تالت لكل المشتركين (`lib/safrot.ts`) — مش من الشهايد الخاصة، فمش في `certSourcesFor`. */
+export type CertSource = "main" | "private" | "safrot";
 export type CertAccessMode = "private_only" | "both";
 
-export const CERT_SOURCE_TABLES: Record<CertSource, string> = { main: "cert_daily", private: "cert_daily_private" };
-export const CERT_PUSH_STATE_TABLES: Record<CertSource, string> = { main: "cert_push_state", private: "cert_push_state_private" };
+export const CERT_SOURCE_TABLES: Record<CertSource, string> = { main: "cert_daily", private: "cert_daily_private", safrot: SAFROT_TABLE };
+export const CERT_PUSH_STATE_TABLES: Record<CertSource, string> = {
+  main: "cert_push_state", private: "cert_push_state_private", safrot: "cert_push_state_safrot",
+};
 
 export const CERT_ACCESS_MODE_LABELS: Record<CertAccessMode, string> = {
   private_only: "الجديد بس",
@@ -81,6 +85,7 @@ export function mergeCertBatch(parts: readonly CertBatchResult[]): CertBatchResu
  *  · القديم ⇒ كل المشتركين زي دلوقتي، **إلا أي حد مختار** (أي وضع) — المالك (١٩ نوفمبر ٢٠٢٦): «اللي اختارة يجيلو
  *    فقط اشعار ل الشهادات اللي بتنزل علي الايميل دة فقط». («الجديد والقديم» = بيشوف القديم في الصفحة بس.)
  *  · الجديد ⇒ المختارين بس (أي وضع)، واشتراكهم شغّال.
+ *  · سفروت ⇒ نفس جمهور القديم، بس السوبر أدمن الأول (`SAFROT_FOR_ALL`).
  * الدوسة بتفتح نفس المكان بتاع الإشعار الحالي (`certPushUrl`). مجمّعين حسب المكان.
  */
 export function pushAudience(
@@ -93,7 +98,8 @@ export function pushAudience(
   for (const p of profiles) {
     if (!isActiveSubscriber(p, today)) continue;
     const mode = access.get(p.id) ?? null;
-    if (source === "main" ? mode !== null : mode === null) continue;
+    if (source === "private" ? mode === null : mode !== null) continue;
+    if (source === "safrot" && !SAFROT_FOR_ALL && !(p.role === "admin" && p.is_super === true)) continue;
     const url = certPushUrl(p);
     groups.set(url, [...(groups.get(url) ?? []), p.id]);
   }

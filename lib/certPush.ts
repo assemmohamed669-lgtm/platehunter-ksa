@@ -63,21 +63,27 @@ export const CERT_PUSH_DUPES_FOR_ALL = false;
 /** أقصى انتظار لدفعة كبيرة لسه بتتقري (من آخر شهادة نزلت) — بعده بيتبعت، واللي ماتقراش بيتحسب جديد. */
 export const CERT_PUSH_READ_WAIT_MS = 20 * 60_000;
 
-export interface CertPushRow { plate: string; certDate: string; bank: string }
+/** `at` = وقت نزولها (للمقارنة بالإيميل التاني). */
+export interface CertPushRow { plate: string; certDate: string; bank: string; at?: number }
 
 /** نفس الشهادة = نفس اللوحة + تاريخ الإصدار + الشركة (اتجددت ⇒ تاريخ تاني ⇒ جديدة). "" لو ماتقرتش. */
 export function certDupeKey(r: CertPushRow): string {
   return r.plate && r.certDate ? `${r.plate}|${r.certDate}|${r.bank}` : "";
 }
 
-/** كام شهادة في الدفعة نزلت قبل كده (`earlier`) أو اتكررت جوّه الدفعة نفسها. اللي ماتقرتش ⇒ جديدة دايماً. */
-export function countCertDupes(rows: readonly CertPushRow[], earlier: ReadonlySet<string>): number {
+/**
+ * كام شهادة في الدفعة نزلت قبل كده (`earlier`) أو اتكررت جوّه الدفعة نفسها، أو نزلت على الإيميل التاني قبلها
+ * (`elsewhere`). اللي ماتقرتش ⇒ جديدة دايماً.
+ */
+export function countCertDupes(
+  rows: readonly CertPushRow[], earlier: ReadonlySet<string>, elsewhere?: (key: string, at: number) => boolean,
+): number {
   const seen = new Set<string>();
   let n = 0;
   for (const r of rows) {
     const k = certDupeKey(r);
     if (!k) continue;
-    if (earlier.has(k) || seen.has(k)) n++;
+    if (earlier.has(k) || seen.has(k) || elsewhere?.(k, r.at ?? 0)) n++;
     seen.add(k);
   }
   return n;

@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifySession, rateLimit } from "@/lib/apiAuth";
 import { getDriveAccessToken, driveDownloadPdf } from "@/lib/gdrive";
 import { certAccessOf } from "@/lib/certAccessStore";
-import { certSourcesFor } from "@/lib/certPrivate";
+import { certSourcesFor, type CertSource } from "@/lib/certPrivate";
+import { seesSafrot } from "@/lib/safrotAccess";
 
 /**
  * يجيب ملف الشهادة (PDF) من درايف ويبعته للتطبيق — عشان المندوب يفتحها/يشاركها
@@ -26,12 +27,17 @@ export async function GET(req: NextRequest) {
   const order = mode === "private_only" ? ["private", "main"] as const : mode ? certSourcesFor(mode) : ["main"] as const;
 
   let anyToken = false;
-  for (const source of order) {
+  const from = async (source: CertSource): Promise<ArrayBuffer | null> => {
     const token = await getDriveAccessToken(source);
-    if (!token) continue;
+    if (!token) return null;
     anyToken = true;
-    const buf = await driveDownloadPdf(id, token);
-    if (!buf) continue;
+    return driveDownloadPdf(id, token);
+  };
+  let buf: ArrayBuffer | null = null;
+  for (const source of order) if ((buf = await from(source))) break;
+  // 📧 سفروت (`lib/safrot.ts`) — بس لو الملف مش على اللي فوق
+  if (!buf && await seesSafrot(userId, mode)) buf = await from("safrot");
+  if (buf) {
     return new NextResponse(buf, {
       status: 200,
       headers: {
