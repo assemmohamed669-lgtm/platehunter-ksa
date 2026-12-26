@@ -9,6 +9,8 @@ import { bankPlateToArabic, normalizePlate } from "@/lib/plateParser";
 import { CERT_INSIDE_FOR_ALL, insidePlateKey, newestFirst } from "@/lib/certInside";
 import { deepFindCerts, type InsideFile } from "@/lib/certInsideDrive";
 import { isSuperUser } from "@/lib/superUser";
+import { seesSafrot } from "@/lib/safrotAccess";
+import { safrotFind } from "@/lib/safrotStore";
 
 /** التدوير جوّه الشهايد بيفتح ملفات — محتاج وقت أكتر من البحث بالاسم. */
 export const maxDuration = 60;
@@ -67,14 +69,23 @@ export async function POST(req: NextRequest) {
   const tokens: string[] = [];
   const issued = new Map<string, string | undefined>();   // الشهايد المقرية ⇐ تاريخ إصدارها
   const parsed = new Set<string>();                       // لوحات ليها شهادة مقرية
-  for (const source of certSourcesFor(await certAccessOf(userId))) {
+  const access = await certAccessOf(userId);
+  const addParsed = (read: CertBatchResult) => {
+    parts.push(read);
+    for (const [p, hits] of Object.entries(read.results)) for (const h of hits) { parsed.add(p); issued.set(h.id, (h as InsideFile).issued); }
+  };
+  for (const source of certSourcesFor(access)) {
     const token = await getDriveAccessToken(source);
     if (!token) continue;
     parts.push(await batchFindCertificates(plates, (q) => driveSearchWithStatus(q, token), Date.now(), source));
-    const read = await parsedBatch(plates, source);
-    parts.push(read);
+    addParsed(await parsedBatch(plates, source));
     tokens.push(token);
-    for (const [p, hits] of Object.entries(read.results)) for (const h of hits) { parsed.add(p); issued.set(h.id, (h as InsideFile).issued); }
+  }
+  // 📧 سفروت (`lib/safrot.ts`): المقرية اللي مش عند محمد بس
+  if (parts.length && await seesSafrot(userId, access)) {
+    const keyOf = new Map(plates.map((p) => [p, normalizePlate(bankPlateToArabic(p))] as const));
+    const found = await safrotFind({ plates: [...keyOf.values()] });
+    addParsed({ results: Object.fromEntries([...keyOf].map(([p, key]) => [p, found.filter((f) => f.plate === key)])), failed: [] });
   }
   if (!parts.length) return NextResponse.json({ results: {}, failed: plates, error: "drive_unavailable" });
   const { results, failed } = mergeCertBatch(parts);

@@ -8,6 +8,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyCertLink } from "@/lib/certLink";
 import { getDriveAccessToken, driveDownloadPdf, privateDriveConfigured } from "@/lib/gdrive";
+import { safrotConfigured } from "@/lib/safrot";
+import type { CertSource } from "@/lib/certPrivate";
 import { rateLimit } from "@/lib/apiAuth";
 import { requestMeta } from "@/lib/securityLogServer";
 
@@ -33,7 +35,9 @@ export async function GET(req: NextRequest, { params }: { params: { token: strin
   // 🔒 الشهايد الخاصة (`lib/certPrivate.ts`): اللينك بيتعمل بس للي مسموحله يشوفها، والتوقيع هو الإذن زي القديم —
   //    فلو الملف مش على الحساب القديم بنجيبه من التاني.
   let buf: ArrayBuffer | null = null;
-  for (const source of privateDriveConfigured() ? ["main", "private"] as const : ["main"] as const) {
+  const sources: CertSource[] = privateDriveConfigured() ? ["main", "private"] : ["main"];
+  if (safrotConfigured()) sources.push("safrot");
+  for (const source of sources) {
     const token = await getDriveAccessToken(source);
     if (!token) continue;
     buf = await driveDownloadPdf(fileId, token);

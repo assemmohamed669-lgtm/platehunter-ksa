@@ -17,6 +17,8 @@ import { readDayCerts, countDayCerts } from "@/lib/certDailyStore";
 import { signCertLink } from "@/lib/certLink";
 import { certAccessOf } from "@/lib/certAccessStore";
 import { certSourcesFor, mergeDayCerts, CERT_SOURCE_TABLES, type CertSource } from "@/lib/certPrivate";
+import { seesSafrot } from "@/lib/safrotAccess";
+import { safrotDay } from "@/lib/safrotStore";
 
 const isMissingTable = (e: unknown) => {
   const err = e as Error & { code?: string };
@@ -57,14 +59,19 @@ export async function GET(req: NextRequest) {
   }
   const { day: today } = riyadhDayStart(new Date());
   const day = dayMinus(today, offset);
-  const sources = certSourcesFor(await certAccessOf(userId));
+  const access = await certAccessOf(userId);
+  const sources = certSourcesFor(access);
   try {
+    // 📧 سفروت: اللي مش عند محمد بس. مش مسموح/وقع ⇒ من غيره زي الأول بالظبط
+    const extra = await seesSafrot(userId, access) ? await safrotDay(day) : null;
     if (req.nextUrl.searchParams.get("count") === "1") {
       const counts = await fromSources(sources, (t) => (t ? countDayCerts(day, t) : countDayCerts(day)));
+      if (extra) counts.push({ total: extra.total, parsed: extra.parsed });
       const c = counts.reduce((a, b) => ({ total: a.total + b.total, parsed: a.parsed + b.parsed }), { total: 0, parsed: 0 });
       return NextResponse.json({ day, today, offset, ...c }, { headers: { "Cache-Control": "private, no-store" } });
     }
-    const r = mergeDayCerts(await fromSources(sources, (t) => (t ? readDayCerts(day, t) : readDayCerts(day))));
+    const parts = await fromSources(sources, (t) => (t ? readDayCerts(day, t) : readDayCerts(day)));
+    const r = mergeDayCerts(extra ? [...parts, extra] : parts);
     // 🔗 لينك لكل شهادة يتبعت على واتساب ويفتحها لأي حد (`lib/certLink.ts` — موقّع وبينتهي بعد ٣٠ يوم)
     const now = Date.now();
     const entries = r.entries.map((e) => {

@@ -34,8 +34,8 @@ describe("🔒 مين بيشوف إيه", () => {
     expect(parseAccessMode(undefined)).toBeNull();
   });
   it("القديم في جدوله زي ما هو، والجديد في جدول لوحده", () => {
-    expect(CERT_SOURCE_TABLES).toEqual({ main: "cert_daily", private: "cert_daily_private" });
-    expect(CERT_PUSH_STATE_TABLES).toEqual({ main: "cert_push_state", private: "cert_push_state_private" });
+    expect(CERT_SOURCE_TABLES).toEqual({ main: "cert_daily", private: "cert_daily_private", safrot: "cert_daily_safrot" });
+    expect(CERT_PUSH_STATE_TABLES).toEqual({ main: "cert_push_state", private: "cert_push_state_private", safrot: "cert_push_state_safrot" });
   });
 });
 
