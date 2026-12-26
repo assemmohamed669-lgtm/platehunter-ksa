@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { applyOverlayScrollFix, overlayScrollFixFor } from "@/lib/overlayScrollFix";
+import { rememberListPaging } from "@/lib/listPaging";
 import { applyLocationHiding } from "@/lib/locationPrivacy";
 import { ShieldCheck, Menu, MessageCircle, LogOut, CalendarClock, RefreshCw } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
@@ -161,6 +162,7 @@ export default function AppShellLayout({
       setSilentRingSuper(rp?.is_super === true);
       // 📜 السكرول جوّه القايمة الجانبية والنوافذ مايحرّكش الصفحة اللي وراها (`lib/overlayScrollFix.ts`) — السوبر أدمن الأول
       if (profile) applyOverlayScrollFix(overlayScrollFixFor(rp?.is_super === true));
+      if (profile) rememberListPaging(rp?.is_super === true);
       // 🧯 سجل المشاكل الخفيف (الوقعات/الأغلاط/التهنيج بس — `lib/issueLog.ts`): السوبر أدمن الأول، ومش مع الصندوق الكامل
       startIssueLog(userId, { isSuper: rp?.is_super === true, diagOn: diagActive() });
       // 🩺 الصندوق الأسود **الخفيف** (`lib/deviceDiag.ts` — `DIAG_LIGHT_FOR_ALL`): السوبر أدمن الأول، وبعد سجل المشاكل
