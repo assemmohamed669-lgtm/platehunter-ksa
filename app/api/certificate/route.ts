@@ -6,8 +6,8 @@ import { certAccessOf } from "@/lib/certAccessStore";
 import { certSourcesFor, CERT_SOURCE_TABLES, type CertSource } from "@/lib/certPrivate";
 import { findParsedCerts } from "@/lib/certDailyStore";
 import { bankPlateToArabic, normalizePlate } from "@/lib/plateParser";
-import { CERT_INSIDE_FOR_ALL, findInsideCerts, insidePlateKey } from "@/lib/certInside";
-import { extractPdfText } from "@/lib/pdfText";
+import { CERT_INSIDE_FOR_ALL, insidePlateKey, type InsideItem } from "@/lib/certInside";
+import { deepFindCerts } from "@/lib/certInsideDrive";
 import { isSuperUser } from "@/lib/superUser";
 
 /** البحث جوّه الشهادة بيفتح كام ملف — محتاج وقت أكتر من البحث بالاسم. */
@@ -17,7 +17,7 @@ export const maxDuration = 60;
  * 🔎 الشهايد اللي اتقرت من جوّه الملف (`cert_daily`) — المالك (١٩ نوفمبر ٢٠٢٦): «رعب4925 ببحث عليها … مش موجوده».
  * أغلب الملفات اسمها رقم عقد («REPO-301-…») فالبحث بالاسم في درايف مايلاقيهاش، بس لوحتها متقرية من جوّاها.
  */
-async function parsedHits(q: string, source: CertSource): Promise<{ id: string; name: string }[]> {
+async function parsedHits(q: string, source: CertSource): Promise<InsideItem[]> {
   const table = source === "main" ? undefined : CERT_SOURCE_TABLES[source];
   const find = (query: { plate?: string; digits?: string; vin?: string }) => (table ? findParsedCerts(query, table) : findParsedCerts(query));
   if (looksLikeChassis(q)) return find({ vin: q.trim().toUpperCase() });
@@ -71,7 +71,7 @@ export async function GET(req: NextRequest) {
   // 🔒 الشهايد الخاصة (`lib/certPrivate.ts`): المختار بيدوّر في الحساب التاني كمان أو لوحده حسب وضعه.
   //    اللي مش في القايمة ⇒ الحساب القديم بس زي الأول بالظبط.
   const sources = certSourcesFor(await certAccessOf(userId));
-  const files: DriveFile[] = [];
+  const files: (DriveFile & InsideItem)[] = [];
   let scanned = 0;           // كام PDF رجع من درايف قبل الفلترة — للتشخيص
   let mode = "plate";
   let anyToken = false;
@@ -86,33 +86,22 @@ export async function GET(req: NextRequest) {
     mode = r.mode;
     scanned += r.scanned;
     for (const f of r.files) if (!files.some((x) => x.id === f.id)) files.push(f);
-    for (const f of await parsedHits(q, source)) if (!files.some((x) => x.id === f.id)) files.push({ id: f.id, name: f.name });
+    for (const f of await parsedHits(q, source)) if (!files.some((x) => x.id === f.id)) files.push(f);
   }
   if (!anyToken) return NextResponse.json({ found: false, results: [], error: "drive_unavailable" });
 
-  // 🔎 لوحة كاملة ومالقينهاش بالاسم ولا في المقري ⇒ ندوّر باللوحة **جوّه** الشهايد (`lib/certInside.ts`، المالك ٢٦
-  //    ديسمبر ٢٠٢٦: «برقم اللوحه مش بتظهر بس برقم الشهادة هيا اللي بتظهر»). السوبر أدمن الأول.
-  let inside: { candidates: number; unread: number } | undefined;
-  if (mode === "plate" && !files.length && insidePlateKey(q) && (CERT_INSIDE_FOR_ALL || await isSuperUser(userId))) {
-    inside = { candidates: 0, unread: 0 };
-    for (const token of tokens) {
-      const r = await findInsideCerts<DriveFile>(q, {
-        search: (dq) => driveSearch(dq, token, { maxFiles: 50 }),
-        download: async (id) => {
-          const buf = await driveDownloadPdf(id, token, { timeoutMs: 15_000, maxBytes: 15 * 1024 * 1024 });
-          return buf ? new Uint8Array(buf) : null;
-        },
-        extractText: extractPdfText,
-      }).catch(() => null);
-      if (!r) continue;
-      inside.candidates += r.candidates;
-      inside.unread += r.unread;
-      for (const f of r.files) if (!files.some((x) => x.id === f.id)) files.push(f);
-    }
+  // 🔎 لوحة كاملة ⇒ ندوّر باللوحة **جوّه** الشهايد كمان (`lib/certInside.ts`، المالك ٢٦ ديسمبر ٢٠٢٦: «برقم اللوحه مش
+  //    بتظهر بس برقم الشهادة»)، حتى لو لقينا واحدة — ممكن تكون اتجددت والأحدث اسمها رقم شهادة. والأحدث إصداراً الأول
+  //    وتاريخ إصدار كل واحدة جنبها. السوبر أدمن الأول.
+  const key = mode === "plate" ? insidePlateKey(q) : "";
+  if (key && (CERT_INSIDE_FOR_ALL || await isSuperUser(userId))) {
+    const r = await deepFindCerts(new Map([[key, files]]), tokens);
+    const results = (r.byKey.get(key) ?? files).map((f) => ({ id: f.id, name: f.name, link: f.webViewLink ?? null, ...(f.issued ? { issued: f.issued } : {}) }));
+    return NextResponse.json({ found: results.length > 0, results, scanned, mode, inside: { candidates: r.candidates, unread: r.unread } });
   }
 
   const results = files.map((f) => ({ id: f.id, name: f.name, link: f.webViewLink ?? null }));
   // `scanned` و`mode` بيفرّقوا بين «درايف رجع ملفات بس مفيش مطابق» و«درايف
   // مارجّعش حاجة أصلاً» — الاتنين كانوا بيظهروا للمندوب «مفيش شهادة».
-  return NextResponse.json({ found: results.length > 0, results, scanned, mode, ...(inside ? { inside } : {}) });
+  return NextResponse.json({ found: results.length > 0, results, scanned, mode });
 }

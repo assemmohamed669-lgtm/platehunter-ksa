@@ -28,6 +28,8 @@ export const CERTS_IN_RESULTS_FOR_ALL = true;
 
 /** أقصى لوحات في الطلب الواحد (السيرفر بيقبل لحد ٣٠٠). */
 const CHUNK = 150;
+/** كام لوحة في طلب التدوير **جوّه** الشهايد الواحد (بيفتح ملفات ⇒ أقل من السريع بكتير). */
+export const CERT_DEEP_CHUNK = 10;
 /**
  * بعد المدة دي النتيجة (فيه/مفيش) بتتسأل تاني لما جدول يطلبها — شهادة اترفعت على
  * درايف والمندوب فاتح البرنامج من ساعات تظهر. وهي بتتحدّث الخانة بتفضل على نتيجتها.
@@ -144,34 +146,70 @@ export function certRetryDelayMs(attempt: number, retryAfter?: string | null): n
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-async function postBatch(keys: string[], attempt = 0): Promise<void> {
-  try {
-    const { authHeader } = await import("./authHeader");
-    const res = await fetch("/api/certificate/batch", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...(await authHeader()) },
-      body: JSON.stringify({ plates: keys }),
-    });
-    // ⏳ اتوقفنا عند حد الاستهلاك ⇒ نستنى ونعيد بدل ما نرمي الدفعة. اللوحات
-    //    بتفضل «بتحمّل» مابتتحوّلش لـ«تعذّر» إلا لو كل المحاولات خلصت.
-    if (res.status === 429) {
-      const delay = certRetryDelayMs(attempt, res.headers.get("Retry-After"));
-      if (delay != null) {
-        await wait(delay);
-        return postBatch(keys, attempt + 1);
-      }
+interface BatchReply { results?: Record<string, { id: string; name: string }[]>; failed?: string[]; more?: string[] }
+
+async function askServer(keys: string[], deep: boolean, attempt = 0): Promise<BatchReply> {
+  const { authHeader } = await import("./authHeader");
+  const res = await fetch("/api/certificate/batch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(await authHeader()) },
+    body: JSON.stringify(deep ? { plates: keys, deep: true } : { plates: keys }),
+  });
+  // ⏳ اتوقفنا عند حد الاستهلاك ⇒ نستنى ونعيد بدل ما نرمي الدفعة. اللوحات
+  //    بتفضل «بتحمّل» مابتتحوّلش لـ«تعذّر» إلا لو كل المحاولات خلصت.
+  if (res.status === 429) {
+    const delay = certRetryDelayMs(attempt, res.headers.get("Retry-After"));
+    if (delay != null) {
+      await wait(delay);
+      return askServer(keys, deep, attempt + 1);
     }
-    if (!res.ok) throw new Error(String(res.status));
-    const d = (await res.json()) as { results?: Record<string, { id: string; name: string }[]>; failed?: string[] };
+  }
+  if (!res.ok) throw new Error(String(res.status));
+  return (await res.json()) as BatchReply;
+}
+
+/** رد السيرفر على لوحة واحدة ⇐ حالتها. */
+function stateOf(d: BatchReply, failed: ReadonlySet<string>, k: string): CertState {
+  const hits = d.results?.[k];
+  if (failed.has(k) || !Array.isArray(hits)) return { s: "error" };
+  return hits.length ? { s: "found", cert: { id: hits[0].id, name: hits[0].name, link: null }, count: hits.length } : { s: "none" };
+}
+
+async function postBatch(keys: string[]): Promise<void> {
+  let more: string[] = [];
+  try {
+    const d = await askServer(keys, false);
     const failed = new Set(d.failed ?? []);
+    const wait = new Set(d.more ?? []);
+    more = keys.filter((k) => wait.has(k));
     for (const k of keys) {
-      const hits = d.results?.[k];
-      if (failed.has(k) || !Array.isArray(hits)) states.set(k, { s: "error" });
-      else if (hits.length) states.set(k, { s: "found", cert: { id: hits[0].id, name: hits[0].name, link: null }, count: hits.length });
-      else states.set(k, { s: "none" });
+      const st = stateOf(d, failed, k);
+      // لسه هيتدوّر عليها جوّه الشهايد ⇒ مانقولش «مفيش» دلوقتي، واللي معروفة من قبل ماترجعش لورا
+      if (wait.has(k) && (st.s !== "found" || states.get(k)?.s === "found")) continue;
+      states.set(k, st);
     }
   } catch {
     for (const k of keys) states.set(k, { s: "error" });
+  }
+  persist();
+  notify();
+  for (let i = 0; i < more.length; i += CERT_DEEP_CHUNK) {
+    const part = more.slice(i, i + CERT_DEEP_CHUNK);
+    deepQueue = deepQueue.then(() => postDeep(part));
+  }
+}
+
+/** التدوير جوّه الشهايد — دفعة ورا دفعة (مش مع بعض) عشان مايضغطش على درايف. */
+let deepQueue: Promise<void> = Promise.resolve();
+async function postDeep(keys: string[]): Promise<void> {
+  let d: BatchReply = {};
+  try { d = await askServer(keys, true); } catch { /* كل اللي مالهاش نتيجة ⇒ «تعذّر» */ }
+  const failed = new Set(d.failed ?? []);
+  for (const k of keys) {
+    const st = stateOf(d, failed, k);
+    // ماعرفناش ⇒ الشهادة اللي معانا أحسن من «تعذّر»
+    if (st.s === "error" && states.get(k)?.s === "found") continue;
+    states.set(k, st);
   }
   persist();
   notify();

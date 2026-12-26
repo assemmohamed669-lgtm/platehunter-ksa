@@ -4,7 +4,11 @@
  */
 import { authHeader } from "./authHeader";
 
-export interface CertResult { id: string; name: string; link: string | null }
+export interface CertResult {
+  id: string; name: string; link: string | null;
+  /** تاريخ إصدار الشهادة «يوم/شهر/سنة» لو اتقرا من جوّاها. */
+  issued?: string;
+}
 
 export interface CertSearch {
   results: CertResult[];

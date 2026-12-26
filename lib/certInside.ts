@@ -17,8 +17,8 @@ import { parseCertText } from "./certParse";
 /** false = السوبر أدمن بس (لحد ما المالك يجرّب). */
 export const CERT_INSIDE_FOR_ALL = false;
 /** أقصى شهايد بنفتحها في البحث الواحد (العادي واحدة أو اتنين). */
-export const INSIDE_MAX_FILES = 8;
-const PARALLEL = 4;
+export const INSIDE_MAX_FILES = 12;
+const PARALLEL = 5;
 
 /** حروف اللوحات الرسمية — عكس `EN_TO_AR` (ح = J وم = Z زي ما الشهايد بتكتبها). */
 const AR_TO_EN: Record<string, string> = {
@@ -60,45 +60,95 @@ export function insideQuery(input: string): string | null {
   return "(" + [...phrases].map((s) => `fullText contains '"${s}"'`).join(" or ") + ") and mimeType='application/pdf' and trashed=false";
 }
 
-export interface InsideDeps<T extends { id: string; name: string }> {
-  search(q: string): Promise<T[]>;
-  download(fileId: string): Promise<Uint8Array | null>;
+/** ملف شهادة: `issued` = تاريخ إصدارها «يوم/شهر/سنة» لو معروف. */
+export interface InsideItem { id: string; name: string; issued?: string }
+export interface InsideDeps<T extends InsideItem> {
+  download(f: T): Promise<Uint8Array | null>;
   extractText(bytes: Uint8Array): Promise<string>;
 }
-export interface InsideResult<T> {
-  /** اللي لوحتها اتأكدت من جوّه الملف. */
-  files: T[];
-  /** اللي درايف رشّحها (من غير المتكرر بنفس الاسم). */
+export interface InsideResult<T extends InsideItem> {
+  /** كل لوحة ⇐ شهاداتها، الأحدث إصداراً الأول. */
+  byKey: Map<string, T[]>;
+  /** اللي درايف رشّحها (من غير المتكرر). */
   candidates: number;
-  /** مانزلتش أو لوحتها ماتقرتش ⇒ مابتطلعش للمندوب. */
+  /** كام مرشّحة ماتقرتش (مانزلتش / لوحتها مش مقروءة / الوقت خلص) ⇒ مابتطلعش للمندوب. */
   unread: number;
+  /** اللي ماعرفناش نفتحها أصلاً ⇒ الإجابة «تعذّر» مش «مفيش شهادة». */
+  missed: T[];
 }
 
-export async function findInsideCerts<T extends { id: string; name: string }>(input: string, d: InsideDeps<T>): Promise<InsideResult<T>> {
-  const q = insideQuery(input);
-  const key = insidePlateKey(input);
-  if (!q || !key) return { files: [], candidates: 0, unread: 0 };
-  // نفس الشهادة بتترفع كذا مرة بنفس الاسم ⇒ واحدة كفاية
-  const byName = new Map<string, T>();
-  for (const f of await d.search(q)) if (!byName.has(f.name)) byName.set(f.name, f);
-  const all = [...byName.values()];
-  const open = all.slice(0, INSIDE_MAX_FILES);
-  const ok = new Set<string>();
-  let unread = 0;
+/** رقم الشهادة («REPO-290-00284592») من اسم الملف، وإلا من جوّه — نفس الشهادة بتترفع كذا مرة («… (1).pdf»). */
+export function certRef(name: string, text = ""): string {
+  const re = /REPO-\d+-\d+/i;
+  return (re.exec(name) ?? re.exec(text))?.[0].toUpperCase() ?? "";
+}
+
+/** «26/10/2026» ⇒ «20261026» — "" لو مش تاريخ أو لسه ماجاش (تاريخ غلط أحسن مايبانش). */
+function dayKey(d: string | undefined): string {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(d ?? "");
+  if (!m) return "";
+  const k = m[3] + m[2].padStart(2, "0") + m[1].padStart(2, "0");
+  const t = new Date(Date.now() + 86_400_000);
+  const max = `${t.getFullYear()}${String(t.getMonth() + 1).padStart(2, "0")}${String(t.getDate()).padStart(2, "0")}`;
+  return k > max ? "" : k;
+}
+
+/** الأحدث إصداراً الأول، واللي من غير تاريخ في الآخر بترتيبهم. */
+export function newestFirst<T extends { issued?: string }>(list: readonly T[]): T[] {
+  return list.map((f, i) => ({ f, i, k: dayKey(f.issued) }))
+    .sort((a, b) => (a.k === b.k ? a.i - b.i : a.k < b.k ? 1 : -1)).map((x) => x.f);
+}
+
+/**
+ * يفتح الشهايد المرشّحة ويوزّعها على لوحاتها (تطابق تام بس)، ويقرا تاريخ إصدار اللي البحث العادي لقاها.
+ * @param wanted كل لوحة (`insidePlateKey`) ⇐ الشهايد اللي معروفة ليها أصلاً — بتفضل حتى لو ماتقرتش.
+ */
+export async function readInside<T extends InsideItem>(
+  wanted: ReadonlyMap<string, readonly T[]>, candidates: readonly T[], d: InsideDeps<T>, o: { maxFiles?: number; until?: number } = {},
+): Promise<InsideResult<T>> {
+  const known = [...wanted.values()].flat();
+  const ids = new Set(known.map((f) => f.id));
+  const refs = new Set(known.map((f) => certRef(f.name)).filter(Boolean));
+  const fresh: T[] = [];
+  for (const f of candidates) {
+    const ref = certRef(f.name);
+    if (ids.has(f.id) || (ref && refs.has(ref))) continue;
+    ids.add(f.id);
+    if (ref) refs.add(ref);
+    fresh.push(f);
+  }
+  // المرشّحة الأول — هي اللي ممكن نقول عليها «مفيش شهادة» غلط؛ التاريخ بييجي بعدها
+  const jobs = [...fresh, ...known.filter((f) => !f.issued)];
+  const read = new Map<string, { plate: string; issued: string; ref: string }>();
+  const max = o.maxFiles ?? INSIDE_MAX_FILES;
   let next = 0;
   const worker = async () => {
-    while (next < open.length) {
-      const f = open[next++];
-      let plate = "";
+    while (next < Math.min(jobs.length, max) && Date.now() < (o.until ?? Infinity)) {
+      const f = jobs[next++];
       try {
-        const bytes = await d.download(f.id);
+        const bytes = await d.download(f);
+        if (!bytes) continue;
+        const text = await d.extractText(bytes);
         // من غير اسم الملف عمداً — اللوحة لازم تكون من جوّه الشهادة
-        if (bytes) plate = parseCertText(await d.extractText(bytes), "").plate;
+        const c = parseCertText(text, "");
+        read.set(f.id, { plate: insidePlateKey(c.plate), issued: dayKey(c.certDate) ? c.certDate : "", ref: certRef(f.name, text) });
       } catch { /* ماتقرتش */ }
-      if (!plate) unread++;
-      else if (insidePlateKey(plate) === key) ok.add(f.id);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(PARALLEL, open.length) }, worker));
-  return { files: open.filter((f) => ok.has(f.id)), candidates: all.length, unread };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, jobs.length) }, worker));
+
+  const byKey = new Map<string, T[]>();
+  for (const [key, list] of wanted) {
+    const seen = new Set<string>();
+    const out: T[] = [];
+    for (const f of [...list, ...fresh.filter((x) => read.get(x.id)?.plate === key)]) {
+      const r = read.get(f.id);
+      const ref = r?.ref || certRef(f.name);
+      if (ref && seen.has(ref)) continue;
+      if (ref) seen.add(ref);
+      out.push(!f.issued && r?.issued ? { ...f, issued: r.issued } : f);
+    }
+    byKey.set(key, newestFirst(out));
+  }
+  return { byKey, candidates: fresh.length, unread: fresh.filter((f) => !read.get(f.id)?.plate).length, missed: fresh.filter((f) => !read.has(f.id)) };
 }

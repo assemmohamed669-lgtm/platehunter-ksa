@@ -76,9 +76,18 @@ export default function CertificateSearch() {
           </p>
         )
       )}
-      {results.map((c) => (
+      {results.map((c, i) => (
         <div key={c.id} className="mt-2 rounded-lg border border-primary/30 bg-surface p-2">
           <p className="truncate text-xs font-bold text-ink">📄 {c.name}</p>
+          {c.issued && (
+            <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">
+              <span>تاريخ الإصدار: <bdi dir="ltr">{c.issued}</bdi></span>
+              {/* الترتيب من السيرفر الأحدث الأول — «الأحدث» بس لو تواريخهم كلها معروفة وهي بعدهم فعلاً */}
+              {i === 0 && results.length > 1 && results.every((r) => r.issued) && results[1].issued !== c.issued && (
+                <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary">الأحدث</span>
+              )}
+            </p>
+          )}
           <div className="mt-1.5 flex gap-1.5">
             <button onClick={() => void doOpen(c)} disabled={action === c.id + ":open"}
               className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-primary py-1.5 text-[11px] font-bold text-night transition disabled:opacity-50">
