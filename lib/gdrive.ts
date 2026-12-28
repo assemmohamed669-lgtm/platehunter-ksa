@@ -6,7 +6,8 @@
  * 🔒 **الحساب التاني** (الشهايد الخاصة — `lib/certPrivate.ts`، المالك ١٧ نوفمبر ٢٠٢٦): `GDRIVE2_REFRESH_TOKEN`،
  * وبيانات التطبيق `GDRIVE2_CLIENT_ID`/`GDRIVE2_CLIENT_SECRET` لو مختلفة (وإلا نفس بتاعة القديم). كل حساب
  * ليه ذاكرة توكن لوحده. من غير اختيار ⇒ القديم زي الأول بالظبط.
- * 📧 **التالت** («سفروت» — `lib/safrot.ts`): `GDRIVE3_REFRESH_TOKEN` بس، وبيانات التطبيق بتاعة التاني (نفس اللي اتعمل بيها المفتاح).
+ * 📧 **التالت** («سفروت» — `lib/safrot.ts`): `GDRIVE3_REFRESH_TOKEN`، وبيانات التطبيق `GDRIVE3_CLIENT_ID`/`GDRIVE3_CLIENT_SECRET` لو الاتنين
+ * متحطين (لازم تبقى اللي اتعمل بيها المفتاح) — وإلا بتاعة التاني.
  */
 import type { CertSource } from "./certPrivate";
 
@@ -20,7 +21,10 @@ function credsOf(source: CertSource): { client_id?: string; client_secret?: stri
       refresh_token: process.env.GDRIVE2_REFRESH_TOKEN,
     };
   }
-  if (source === "safrot") return { ...credsOf("private"), refresh_token: process.env.GDRIVE3_REFRESH_TOKEN };
+  if (source === "safrot") {
+    const client_id = process.env.GDRIVE3_CLIENT_ID, client_secret = process.env.GDRIVE3_CLIENT_SECRET, refresh_token = process.env.GDRIVE3_REFRESH_TOKEN;
+    return client_id && client_secret ? { client_id, client_secret, refresh_token } : { ...credsOf("private"), refresh_token };
+  }
   return {
     client_id: process.env.GDRIVE_CLIENT_ID,
     client_secret: process.env.GDRIVE_CLIENT_SECRET,

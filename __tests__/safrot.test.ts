@@ -252,6 +252,24 @@ describe("⏱️ الدورة والتوصيل", () => {
     expect(src).toMatch(/cronAuthorized/);
     for (const f of ["insertNewCerts", "pendingCerts", "saveParsedCert", "cleanupCerts"]) expect(src).toMatch(new RegExp(`${f}\\([^)]*, T\\)`));
   });
+  it("🔑 تطبيق ربط لوحده لسفروت لو الاتنين متحطين (جوجل بتسمح بسرّين بس للتطبيق) — وناقص واحد ⇒ بتاع التاني، ومحمد وأحمد زي ما هم", async () => {
+    const real = await vi.importActual<typeof import("@/lib/gdrive")>("@/lib/gdrive");
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", async (_u: string, i: { body: URLSearchParams }) => { sent.push(i.body.toString()); return new Response(JSON.stringify({ access_token: "a", expires_in: 1 })); });
+    const env = { GDRIVE_CLIENT_ID: "c1", GDRIVE_CLIENT_SECRET: "s1", GDRIVE_REFRESH_TOKEN: "r1", GDRIVE2_CLIENT_ID: "c2", GDRIVE2_CLIENT_SECRET: "s2", GDRIVE2_REFRESH_TOKEN: "r2", GDRIVE3_CLIENT_ID: "c3" };
+    Object.assign(process.env, env);
+    await real.getDriveAccessToken("safrot");
+    process.env.GDRIVE3_CLIENT_SECRET = "s3";
+    for (const s of ["safrot", "private", "main"] as const) await real.getDriveAccessToken(s);
+    expect(sent.map((b) => b.split("&grant_type")[0])).toEqual([
+      "client_id=c2&client_secret=s2&refresh_token=r3",
+      "client_id=c3&client_secret=s3&refresh_token=r3",
+      "client_id=c2&client_secret=s2&refresh_token=r2",
+      "client_id=c1&client_secret=s1&refresh_token=r1",
+    ]);
+    for (const k of [...Object.keys(env), "GDRIVE3_CLIENT_SECRET"]) delete process.env[k];
+    vi.unstubAllGlobals();
+  });
   it("🔑 المفتاح التالت، وبيانات التطبيق بتاعة التاني لو مش متحطة", async () => {
     const real = await vi.importActual<typeof import("@/lib/gdrive")>("@/lib/gdrive");
     const sent: string[] = [];
