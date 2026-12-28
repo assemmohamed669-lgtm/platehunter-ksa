@@ -12,14 +12,14 @@
  *
  * الحل على **الرسم بس**: دفعة أولى والباقي مع النزول. العدد و«تحديد الكل» والمشاركة والمسح و«الأقرب» والبحث على كل السجلات.
  *
- * السوبر أدمن الأول. الفتح للكل/الرجوع: `LIST_PAGING_FOR_ALL`.
+ * للكل. الرجوع للسوبر أدمن بس: `LIST_PAGING_FOR_ALL = false`.
  */
 
 import { useEffect, useState } from "react";
 import { bankPlateToArabic, normalizePlate } from "@/lib/plateParser";
 
-/** للكل؟ — false = السوبر أدمن بس (لحد ما المالك يجرّب ويقول «ارفعه للكل»). */
-export const LIST_PAGING_FOR_ALL = false;
+/** للكل؟ — 🟢 من ٢٨ ديسمبر ٢٠٢٦ (المالك: «خليه للكل»). false = السوبر أدمن بس. */
+export const LIST_PAGING_FOR_ALL = true;
 
 /** أول رسم وكل زيادة بعده. */
 export const LIST_STEP = 100;
