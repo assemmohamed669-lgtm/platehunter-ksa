@@ -13,7 +13,7 @@ vi.mock("@/lib/listPaging", async (orig) => ({ ...(await orig<typeof import("@/l
 
 import RecordingsTable from "@/components/RecordingsTable";
 import {
-  LIST_PAGING_FOR_ALL, LIST_STEP, LIST_MAX, listPagingOn, rememberListPaging, plateSearchKey, searchPlates,
+  LIST_PAGING_FOR_ALL, LIST_STEP, LIST_MAX, listPagingOn, rememberListPaging, useListPaging, plateSearchKey, searchPlates,
 } from "@/lib/listPaging";
 import type { RecordingEntry } from "@/lib/idb";
 
@@ -34,13 +34,18 @@ beforeEach(() => { localStorage.clear(); shared.length = 0; });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("🔴 مين بياخده", () => {
-  it("🔴 السوبر أدمن الأول، ومحفوظ على الموبايل (لازم يتعرف قبل ما الجدول يترسم)", () => {
-    expect(LIST_PAGING_FOR_ALL).toBe(false);
-    expect(listPagingOn()).toBe(false);
-    rememberListPaging(true);
+  it("🟢 للكل (المالك ٢٨ ديسمبر ٢٠٢٦: «خليه للكل») — مش مستني البروفايل ولا اللي محفوظ على الموبايل", () => {
+    expect(LIST_PAGING_FOR_ALL).toBe(true);
     expect(listPagingOn()).toBe(true);
     rememberListPaging(false);
-    expect(listPagingOn()).toBe(false);
+    expect(listPagingOn()).toBe(true);
+  });
+  it("🔴 من أول رسمة — رسمة واحدة بكل السجلات كفاية توقّع البرنامج", () => {
+    const seen: boolean[] = [];
+    const Probe = () => { seen.push(useListPaging()); return null; };
+    render(<Probe />);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every(Boolean)).toBe(true);
   });
   it("الأرقام الحقيقية: ١٠٠ في الدفعة و٥٠٠ بالكتير", async () => {
     const real = await vi.importActual<typeof import("@/lib/listPaging")>("@/lib/listPaging");

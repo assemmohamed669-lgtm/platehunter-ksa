@@ -55,7 +55,7 @@ function fieldToRec(e: FieldCheckEntry): RecordingEntry {
 export default function ListPage() {
   // 🔒 عضو مجموعة مقفول عليه المسح/التحميل (`lib/groupLocks.ts`) — أزرارهم مابتظهرش.
   const locks = useMemberLocks();
-  // 🐘 آلاف السجلات ⇒ بالدفعات + بحث (`lib/listPaging.ts`) — السوبر أدمن الأول
+  // 🐘 آلاف السجلات ⇒ بالدفعات + بحث (`lib/listPaging.ts`)
   const paged = useListPaging();
   const [type, setType] = useState<ListType>("records");
   const [rows, setRows] = useState<RecordingEntry[]>([]);
