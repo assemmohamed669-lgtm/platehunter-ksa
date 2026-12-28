@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { copyMemberData } from "@/lib/memberShareGuard";
 import { usePinchZoom } from "@/components/usePinchZoom";
 import {
@@ -20,6 +20,8 @@ import {
   Play,
   Pause,
   Navigation,
+  Search,
+  X,
 } from "lucide-react";
 import type { RecordingEntry } from "@/lib/idb";
 import { findDuplicates, normalizePlate, isValidManualPlate } from "@/lib/plateParser";
@@ -27,6 +29,8 @@ import { haversineKm, gpsService } from "@/lib/gps";
 import { shareTextViaChooser } from "@/lib/share";
 import PlateImagesButton from "@/components/PlateImagesButton";
 import type { PlateImageRow } from "@/lib/plateImage";
+import { growShown, hasMore } from "@/lib/pagedRows";
+import { LIST_MAX, LIST_STEP, plateSearchKey, searchPlates } from "@/lib/listPaging";
 
 function formatDate(iso: string) {
   const d = new Date(iso);
@@ -68,11 +72,15 @@ interface Props {
   canDelete?: boolean;
   /** 🔒 عضو مجموعة مقفول عليه التحميل/المشاركة — أزرار واتساب مابتظهرش. الافتراضي زي ما هو. */
   canShare?: boolean;
+  /** 🐘 الصفوف تترسم بالدفعات + خانة بحث (`lib/listPaging.ts`) — لقايمة فيها آلاف السجلات. الافتراضي زي ما هو. */
+  paged?: boolean;
 }
+
+const PAGE_BTN = "rounded-lg border border-border bg-surface-2 px-3 py-1 text-xs font-bold text-primary transition hover:bg-surface";
 
 const ZOOM_LEVELS = [0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.4];
 
-export default function RecordingsTable({ recordings, onDelete, onDeleteMany, onUpdatePlate, onUpdateField, onPlayAudio, onShareAudio, playingId, checkPlates, extraColumns, extraValuesFor, canDelete = true, canShare = true }: Props) {
+export default function RecordingsTable({ recordings, onDelete, onDeleteMany, onUpdatePlate, onUpdateField, onPlayAudio, onShareAudio, playingId, checkPlates, extraColumns, extraValuesFor, canDelete = true, canShare = true, paged = false }: Props) {
   const [zoom, setZoom] = useState(3); // index into ZOOM_LEVELS (1.0 default)
   const pinchRef = usePinchZoom(zoom, setZoom);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -118,8 +126,56 @@ export default function RecordingsTable({ recordings, onDelete, onDeleteMany, on
     return [...recordings].sort((a, b) => distOf(a) - distOf(b));
   }, [recordings, nearest, userLoc]);
 
+  // 🔎 البحث في السجلات كلها. المفاتيح بتتحسب أول ما يبدأ يكتب بس (مش مع كل حرف).
+  const [search, setSearch] = useState("");
+  const searching = paged && plateSearchKey(search) !== "";
+  const searchKeys = useMemo(
+    () => (searching ? sortedRecordings.map((r) => plateSearchKey(r.plate)) : []),
+    [searching, sortedRecordings],
+  );
+  const listed = useMemo(
+    () => (searching ? searchPlates(sortedRecordings, searchKeys, search) : sortedRecordings),
+    [searching, sortedRecordings, searchKeys, search],
+  );
+
+  // 🐘 النافذة المرسومة: [بدايتها، وكام صف]. ماتعدّيش `LIST_MAX` — اللي بعدهم بياخدوا مكانهم.
+  const [win, setWin] = useState({ start: 0, shown: LIST_STEP });
+  const winStart = win.start < listed.length ? win.start : 0;
+  const left = listed.length - winStart;
+  const winEnd = paged ? winStart + Math.min(left, win.shown) : listed.length;
+  const drawn = paged ? listed.slice(winStart, winEnd) : listed;
+  const canGrow = paged && hasMore(left, win.shown) && win.shown < LIST_MAX;
+  const canMoveOn = paged && hasMore(left, win.shown) && win.shown >= LIST_MAX;
+  const endRef = useRef<HTMLDivElement | null>(null);   // آخر مربع السكرول
+
+  function grow() {
+    setWin((w) => ({ ...w, shown: Math.min(LIST_MAX, growShown(listed.length, w.shown, LIST_STEP)) }));
+  }
+  function goTo(start: number) {
+    setWin({ start, shown: LIST_STEP });
+    if (endRef.current?.parentElement) endRef.current.parentElement.scrollTop = 0;
+  }
+  // بحث أو ترتيب جديد ⇒ من الأول، والجدول يرجع لأوله (لو مسحوب على الجنب رقم اللوحة مايبانش في النتيجة)
+  useEffect(() => {
+    setWin({ start: 0, shown: LIST_STEP });
+    const box = endRef.current?.parentElement;
+    if (box) { box.scrollTop = 0; box.scrollLeft = 0; }
+  }, [search, nearest]);
+  // قرّب من آخر الجدول ⇒ دفعة كمان لوحدها
+  useEffect(() => {
+    const el = endRef.current;
+    if (!canGrow || !el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (es) => { if (es.some((e) => e.isIntersecting)) grow(); },
+      { root: el.parentElement, rootMargin: "400px 10000px" },   // بالعرض مفتوح: لو ساحب الجدول على جنب يفضل يزوّد
+    );
+    io.observe(el);
+    return () => io.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canGrow, win, listed.length]);
+
   function imgRows(): PlateImageRow[] {
-    return sortedRecordings.map((e) => {
+    return listed.map((e) => {
       const details: [string, string][] = [];
       if (e.vehicleType) details.push(["النوع", e.vehicleType]);
       if (e.street) details.push(["الشارع", e.street]);
@@ -144,6 +200,13 @@ export default function RecordingsTable({ recordings, onDelete, onDeleteMany, on
   }
 
   function toggleAll() {
+    // وهو بيبحث: النتايج بس (بتتضاف على اللي متحدد قبلها) — عشان «تحديد» + «مسح» مايشيلش السجلات كلها بالغلط
+    if (searching) {
+      const next = new Set(selected);
+      for (const r of listed) { if (allSelected) next.delete(r.localId); else next.add(r.localId); }
+      setSelected(next);
+      return;
+    }
     if (selected.size === recordings.length) {
       setSelected(new Set());
     } else {
@@ -209,7 +272,9 @@ export default function RecordingsTable({ recordings, onDelete, onDeleteMany, on
     setSelected(new Set());
   }
 
-  const allSelected = selected.size === recordings.length && recordings.length > 0;
+  const allSelected = searching
+    ? listed.length > 0 && listed.every((r) => selected.has(r.localId))
+    : selected.size === recordings.length && recordings.length > 0;
   const someSelected = selected.size > 0;
   const syncedCount  = recordings.filter((r) => r.synced).length;
   const dupCount     = duplicates.size;
@@ -234,6 +299,19 @@ export default function RecordingsTable({ recordings, onDelete, onDeleteMany, on
         </div>
       </div>
 
+      {/* 🔎 بحث برقم اللوحة في السجلات كلها */}
+      {paged && (
+        <div className="relative">
+          <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted" />
+          <input dir="rtl" value={search} onChange={(e) => setSearch(e.target.value)}
+            placeholder="ابحث برقم اللوحة أو جزء منها..."
+            className="w-full rounded-xl border border-border bg-surface-2 py-2 pr-9 pl-8 text-sm text-ink placeholder:text-muted focus:border-primary focus:outline-none" />
+          {search && (
+            <button onClick={() => setSearch("")} title="مسح البحث" className="absolute left-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink"><X size={14} /></button>
+          )}
+        </div>
+      )}
+
       {/* Zoom controls */}
       <div className="flex items-center justify-between rounded-xl border border-border bg-surface px-3 py-2">
         {/* «تحديد الكل» على اليمين والزوم على الشمال (بطلب المستخدم) */}
@@ -241,7 +319,7 @@ export default function RecordingsTable({ recordings, onDelete, onDeleteMany, on
           <button onClick={toggleAll}
             className="flex items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-2.5 py-1 text-xs text-muted hover:text-ink transition">
             {allSelected ? <CheckSquare size={13} className="text-primary" /> : <Square size={13} />}
-            {allSelected ? "إلغاء الكل" : "تحديد الكل"}
+            {searching ? (allSelected ? "إلغاء النتايج" : "تحديد النتايج") : allSelected ? "إلغاء الكل" : "تحديد الكل"}
           </button>
           <button onClick={handleNearest} disabled={locating} title="ترتيب حسب الأقرب لموقعك"
             className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs transition ${nearest ? "bg-primary text-night font-bold" : "border border-border bg-surface-2 text-muted hover:text-primary"}`}>
@@ -289,7 +367,8 @@ export default function RecordingsTable({ recordings, onDelete, onDeleteMany, on
               </tr>
             </thead>
             <tbody>
-              {sortedRecordings.map((entry, i) => {
+              {drawn.map((entry, k) => {
+                const i = paged ? winStart + k : k;
                 const normPlate = normalizePlate(entry.plate);
                 const isDup = duplicates.has(normPlate);
                 const isMatched = !!(checkPlates?.has(normPlate));
@@ -505,7 +584,20 @@ export default function RecordingsTable({ recordings, onDelete, onDeleteMany, on
             </tbody>
           </table>
         </div>
+        {paged && <div ref={endRef} className="h-px" />}
       </div>
+
+      {/* 🐘 معروض كام من كام */}
+      {paged && (listed.length === 0 ? (
+        <p className="text-center text-sm text-muted">مفيش لوحة بالرقم ده في السجلات.</p>
+      ) : (
+        <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-muted">
+          <span>{`معروض ${winStart + 1} – ${winEnd} من ${listed.length}`}</span>
+          {canGrow && <button onClick={grow} className={PAGE_BTN}>عرض المزيد</button>}
+          {canMoveOn && <button onClick={() => goTo(winEnd)} className={PAGE_BTN}>عرض اللي بعدهم</button>}
+          {winStart > 0 && <button onClick={() => goTo(0)} className={PAGE_BTN}>ارجع لأول القايمة</button>}
+        </div>
+      ))}
 
       {/* Bulk action bar — shows when rows selected */}
       {someSelected && (
